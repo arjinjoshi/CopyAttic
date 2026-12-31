@@ -70,7 +70,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case "play":
             let tour = DemoTour(model: model, panel: panel, window: panel.window, openList: { [weak self] in self?.statusItem.openList() },
                                 showSettings: { [weak self] in self?.follow("settings \($0)"); return self?.settingsWindow },
-                                askDeleteAll: { [weak self] in self?.confirmDeleteAll() })
+                                askDeleteAll: { [weak self] in self?.confirmDeleteAll() },
+                                showWelcome: { [weak self] in self?.showWelcome(); return self?.welcomeWindow },
+                                closeWelcome: { [weak self] in self?.finishWelcome(opensAtLogin: LoginItem.isOn) })
             Task { await tour.play(words.last ?? "") }
         case "light": NSApp.appearance = NSAppearance(named: .aqua)
         case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
@@ -93,6 +95,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Opening the app again from Finder or Spotlight shows the history.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        #if DEMO
+        if DemoStage.shared.frame != nil { return false }
+        #endif
         if welcomeWindow == nil, !panel.isOpen { panel.toggleFull() }
         return false
     }
@@ -139,8 +144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             tabs.addTabViewItem(tab("History", "clock.arrow.circlepath", HistorySettings(model: model, preferences: preferences)))
             tabs.addTabViewItem(tab("Privacy", "hand.raised", PrivacySettings(model: model, preferences: preferences)))
             tabs.addTabViewItem(tab("About", "info.circle", AboutSettings()))
-            let window = NSWindow(contentViewController: tabs)
-            window.styleMask = [.titled, .closable, .miniaturizable]
+            let window = Self.window(tabs, [.titled, .closable, .miniaturizable])
             window.toolbarStyle = .preference
             window.isReleasedWhenClosed = false
             window.center()
@@ -163,8 +167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let welcomeWindow { return bringForward(welcomeWindow) }
         let view = WelcomeView(model: model, preferences: preferences, changeShortcut: { [weak self] in self?.changeShortcut($0) },
                                finish: { [weak self] in self?.finishWelcome(opensAtLogin: $0) })
-        let window = NSWindow(contentViewController: NSHostingController(rootView: view))
-        window.styleMask = [.titled, .closable, .fullSizeContentView]
+        let window = Self.window(NSHostingController(rootView: view), [.titled, .closable, .fullSizeContentView])
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.title = "Welcome to CopyAttic"
@@ -181,6 +184,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if opensAtLogin != LoginItem.isOn, let problem = LoginItem.set(opensAtLogin) { model.show(Toast(message: problem)) }
         model.monitor.start()
         model.refreshAccess()
+    }
+
+    private static func window(_ content: NSViewController, _ style: NSWindow.StyleMask) -> NSWindow {
+        #if DEMO
+        // Can be filmed while someone keeps working in another app.
+        let window = NSPanel(contentViewController: content)
+        window.hidesOnDeactivate = false
+        window.styleMask = style.union(.nonactivatingPanel)
+        #else
+        let window = NSWindow(contentViewController: content)
+        window.styleMask = style
+        #endif
+        return window
     }
 
     private func bringForward(_ window: NSWindow?) {

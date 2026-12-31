@@ -244,6 +244,8 @@ struct DemoTour {
     let openList: () -> Void
     let showSettings: (Int) -> NSWindow?
     let askDeleteAll: () -> Void
+    let showWelcome: () -> NSWindow?
+    let closeWelcome: () -> Void
     private var stage: DemoStage { .shared }
 
     func play(_ scene: String) async {
@@ -262,6 +264,7 @@ struct DemoTour {
         case "settings": await settings()
         case "delete": await deleteAll()
         case "glass": await glass()
+        case "welcome": await welcome()
         case "tall-menu": await menu()
         case "tall-search": await tallSearch()
         case "tall-pin": await tallPin()
@@ -387,6 +390,30 @@ struct DemoTour {
         await rest(1.4)
     }
 
+    /// Run the demo with --access new, so the first step still has to be allowed.
+    private func welcome() async {
+        guard let welcome = showWelcome(), let frame = stage.frame else { return }
+        welcome.setFrameOrigin(NSPoint(x: frame.midX - welcome.frame.width / 2, y: frame.midY - welcome.frame.height / 2 - 12))
+        await rest(1.6)
+        let button = NSPoint(x: welcome.frame.width / 2, y: 45)
+        await glide(to: button, in: welcome)
+        await rest(0.2)
+        stage.pointer.press()
+        press(button, in: welcome)
+        await rest(1.3)
+        for y in [284.0, 335, 386] {
+            await glide(to: NSPoint(x: welcome.frame.width - 86, y: welcome.frame.height - y - 8), in: welcome)
+            await rest(0.45)
+        }
+        await glide(to: button, in: welcome)
+        await rest(0.3)
+        stage.pointer.press()
+        await rest(0.15)
+        // The real button would also change the login items of whoever is filming.
+        closeWelcome()
+        await rest(0.6)
+    }
+
     private func tallSearch() async {
         await clickIcon()
         await rest(0.6)
@@ -429,6 +456,11 @@ struct DemoTour {
     private func glide(toPanel x: Double, _ y: Double) async {
         guard let frame = stage.frame else { return }
         await stage.pointer.glide(to: NSPoint(x: window.frame.minX + x - frame.minX, y: window.frame.maxY - y - frame.minY))
+    }
+
+    private func glide(to point: NSPoint, in window: NSWindow) async {
+        guard let frame = stage.frame else { return }
+        await stage.pointer.glide(to: NSPoint(x: window.frame.minX + point.x - frame.minX, y: window.frame.minY + point.y - frame.minY))
     }
 
     private func hover(row: Int) async {

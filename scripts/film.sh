@@ -7,6 +7,8 @@ SCENE=$1; SECONDS_LONG=$2; SHAPE=$3; OUT=$4/$1.mov
 SIZE="1440 810"; [[ $SHAPE == tall ]] && SIZE="540 960"
 rm -f "$OUT"
 scripts/demo-say.sh stage "$SHAPE"; sleep 0.4
+# FRONT=1 brings the demo to the front, so switches in ordinary windows have their full color.
+[[ -z "${FRONT:-}" ]] || open -b io.github.arjinjoshi.CopyAttic.demo
 .build/tools/record "$OUT" "$SECONDS_LONG" $SIZE & sleep 0.6
 scripts/demo-say.sh play "$SCENE"
 wait

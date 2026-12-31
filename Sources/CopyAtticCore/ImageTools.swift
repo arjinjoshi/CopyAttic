@@ -4,6 +4,17 @@ import UniformTypeIdentifiers
 import Vision
 
 public enum ImageTools {
+    /// A small file can unpack into billions of pixels. Anything above this is never decoded.
+    static let pixelLimit = 150_000_000
+
+    static func isSafeToDecode(_ source: CGImageSource) -> Bool {
+        guard let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = info[kCGImagePropertyPixelWidth] as? Int, let height = info[kCGImagePropertyPixelHeight] as? Int,
+              width > 0, height > 0 else { return false }
+        let (pixels, overflow) = width.multipliedReportingOverflow(by: height)
+        return !overflow && pixels <= pixelLimit
+    }
+
     public static func size(of data: Data) -> (width: Int, height: Int)? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
@@ -18,8 +29,8 @@ public enum ImageTools {
 
     /// Decodes only as many pixels as are needed, so a huge image stays cheap to show.
     public static func downsample(_ data: Data, maxPixels: Int) -> CGImage? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary)
-        else { return nil }
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+              isSafeToDecode(source) else { return nil }
         return CGImageSourceCreateThumbnailAtIndex(source, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
@@ -35,7 +46,7 @@ public enum ImageTools {
     }
 
     static func png(from data: Data) -> Data? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil), isSafeToDecode(source),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
         return encode(image, as: .png)
     }

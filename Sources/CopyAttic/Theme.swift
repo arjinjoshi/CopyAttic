@@ -1,0 +1,93 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Lamp light in a dark attic: one warm accent over the system's own materials.
+enum Theme {
+    static let lamp = Color(red: 0.957, green: 0.667, blue: 0.243)
+    static let accent = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(red: 0.973, green: 0.722, blue: 0.341, alpha: 1)
+            : NSColor(red: 0.627, green: 0.333, blue: 0.0, alpha: 1)
+    })
+    static let ink = Color(red: 0.169, green: 0.122, blue: 0.227)
+}
+
+@MainActor
+enum Icons {
+    private static var apps: [String: NSImage] = [:]
+    private static var types: [String: NSImage] = [:]
+
+    static func app(_ id: String?) -> NSImage? {
+        guard let id else { return nil }
+        if let ready = apps[id] { return ready }
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return nil }
+        let icon = NSWorkspace.shared.icon(forFile: url.path)
+        apps[id] = icon
+        return icon
+    }
+
+    static func file(named name: String, at url: URL? = nil) -> NSImage {
+        if let url { return NSWorkspace.shared.icon(forFile: url.path) }
+        let kind = (name as NSString).pathExtension.lowercased()
+        if let ready = types[kind] { return ready }
+        let icon = NSWorkspace.shared.icon(for: kind.isEmpty ? .folder : UTType(filenameExtension: kind) ?? .data)
+        types[kind] = icon
+        return icon
+    }
+
+    /// The menu bar icon: a gabled attic with two shelves of copies inside.
+    static func menuBar(isPaused: Bool = false, isTicked: Bool = false) -> NSImage {
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
+            NSColor.black.set()
+            let house = NSBezierPath()
+            house.move(to: NSPoint(x: 1.6, y: 9.2))
+            house.line(to: NSPoint(x: 9, y: 16))
+            house.line(to: NSPoint(x: 16.4, y: 9.2))
+            house.move(to: NSPoint(x: 3.6, y: 8.6))
+            house.line(to: NSPoint(x: 3.6, y: 2))
+            house.line(to: NSPoint(x: 14.4, y: 2))
+            house.line(to: NSPoint(x: 14.4, y: 8.6))
+            house.lineWidth = 1.5
+            house.lineCapStyle = .round
+            house.lineJoinStyle = .round
+            house.stroke()
+            let inside = NSBezierPath()
+            if isTicked {
+                inside.move(to: NSPoint(x: 6.4, y: 7))
+                inside.line(to: NSPoint(x: 8.3, y: 5))
+                inside.line(to: NSPoint(x: 11.8, y: 9.4))
+            } else if isPaused {
+                inside.move(to: NSPoint(x: 7.4, y: 9))
+                inside.line(to: NSPoint(x: 7.4, y: 5))
+                inside.move(to: NSPoint(x: 10.6, y: 9))
+                inside.line(to: NSPoint(x: 10.6, y: 5))
+            } else {
+                inside.move(to: NSPoint(x: 6.6, y: 8.8))
+                inside.line(to: NSPoint(x: 11.4, y: 8.8))
+                inside.move(to: NSPoint(x: 6.6, y: 5.4))
+                inside.line(to: NSPoint(x: 11.4, y: 5.4))
+            }
+            inside.lineWidth = 1.5
+            inside.lineCapStyle = .round
+            inside.lineJoinStyle = .round
+            inside.stroke()
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+}
+
+/// A keyboard key.
+struct KeyCap: View {
+    let label: String
+
+    var body: some View {
+        Text(label)
+            .font(.system(size: 11, weight: .medium, design: .rounded))
+            .padding(.horizontal, 5)
+            .frame(minWidth: 18, minHeight: 18)
+            .background(.quaternary, in: .rect(cornerRadius: 5))
+    }
+}

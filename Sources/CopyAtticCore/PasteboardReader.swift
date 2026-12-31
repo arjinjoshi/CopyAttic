@@ -35,9 +35,25 @@ public enum PasteboardReader {
     ]
 
     public static func read(_ pasteboard: NSPasteboard) -> ReadOutcome {
+        read(pasteboard, betweenSteps: {})
+    }
+
+    /// Another app can replace the clipboard halfway through a read. Then the privacy markers that were checked
+    /// may not belong to the data that was read, so the result is thrown away and read again.
+    static func read(_ pasteboard: NSPasteboard, betweenSteps: () -> Void) -> ReadOutcome {
+        for _ in 0..<3 {
+            let count = pasteboard.changeCount
+            let outcome = readOnce(pasteboard, betweenSteps)
+            if pasteboard.changeCount == count { return outcome }
+        }
+        return .empty
+    }
+
+    private static func readOnce(_ pasteboard: NSPasteboard, _ betweenSteps: () -> Void) -> ReadOutcome {
         guard let types = pasteboard.types, !types.isEmpty else { return .empty }
         if types.contains(.copyAtticOwn) { return .skipped(.ownCopy) }
         if types.contains(where: { privateTypes.contains($0.rawValue) }) { return .skipped(.markedPrivate) }
+        betweenSteps()
 
         if types.contains(.fileURL), let outcome = readFiles(pasteboard) { return outcome }
         let string = pasteboard.string(forType: .string)
@@ -64,6 +80,9 @@ public enum PasteboardReader {
 
     private static func readImage(_ pasteboard: NSPasteboard, _ type: NSPasteboard.PasteboardType) -> ReadOutcome? {
         guard let raw = pasteboard.data(forType: type) else { return nil }
+        // Checked before anything is unpacked. TIFF is uncompressed, so there only the pixel count matters.
+        guard let source = CGImageSourceCreateWithData(raw as CFData, nil) else { return nil }
+        guard ImageTools.isSafeToDecode(source), type == .tiff || raw.count <= sizeLimit else { return .skipped(.tooLarge) }
         // TIFF from the clipboard is uncompressed, so it is stored as PNG instead.
         guard let data = type == .tiff ? ImageTools.png(from: raw) : raw, let size = ImageTools.size(of: data) else { return nil }
         guard data.count <= sizeLimit else { return .skipped(.tooLarge) }

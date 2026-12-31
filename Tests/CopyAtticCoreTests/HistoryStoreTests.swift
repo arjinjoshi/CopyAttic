@@ -159,6 +159,43 @@ let start = Date(timeIntervalSince1970: 1_800_000_000)
         #expect(try await fresh.page().count == 1)
     }
 
+    @Test func damagedFilesAreCoveredByEveryDelete() async throws {
+        func damaged() throws -> (HistoryStore, URL) {
+            let folder = temporaryDirectory()
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data(repeating: 0x5A, count: 8_192).write(to: folder.appending(path: "History.sqlite"))
+            let store = try HistoryStore(directory: folder)
+            return (store, try #require(store.recoveredFrom))
+        }
+        let (first, firstFile) = try damaged()
+        let mode = try FileManager.default.attributesOfItem(atPath: firstFile.path)[.posixPermissions] as? NSNumber
+        #expect(mode?.intValue == 0o600)
+        try await first.deleteAll(keepPinned: true)
+        #expect(!FileManager.default.fileExists(atPath: firstFile.path))
+
+        let (second, secondFile) = try damaged()
+        #expect(try await second.stats().bytesOnDisk > 8_192)
+        try await second.prune(.days(30), now: Date() + 29 * 86_400)
+        #expect(FileManager.default.fileExists(atPath: secondFile.path))
+        try await second.prune(.days(30), now: Date() + 31 * 86_400)
+        #expect(!FileManager.default.fileExists(atPath: secondFile.path))
+    }
+
+    @Test func expiredCountMatchesWhatPruneRemoves() async throws {
+        for day in 0..<10 { try await store.add(text("day \(day)"), now: start - Double(day) * 86_400 - 1) }
+        let expected = try await store.countExpired(.days(7), now: start)
+        #expect(expected == 3)
+        #expect(try await store.prune(.days(7), now: start) == expected)
+        #expect(try await store.countExpired(.never, now: start) == 0)
+    }
+
+    @Test func unreadImagesAreFoundAgain() async throws {
+        let image = try await store.add(ClipDraft(payload: ClipPayload(kind: .image, image: Data([9]))))
+        #expect(try await store.imagesWithoutText() == [image.id])
+        try await store.setImageText("", for: image.id)
+        #expect(try await store.imagesWithoutText().isEmpty)
+    }
+
     @Test func onlyTheOwnerCanReadTheFile() throws {
         let attributes = try FileManager.default.attributesOfItem(atPath: directory.appending(path: "History.sqlite").path)
         #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)

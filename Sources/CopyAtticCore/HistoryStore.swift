@@ -55,10 +55,17 @@ public actor HistoryStore {
         let stamp = Int(Date().timeIntervalSince1970)
         let saved = url.deletingLastPathComponent().appending(path: "History-damaged-\(stamp).sqlite")
         try FileManager.default.moveItem(at: url, to: saved)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: saved.path)
         for suffix in ["-wal", "-shm"] {
             try? FileManager.default.removeItem(atPath: url.path + suffix)
         }
         return saved
+    }
+
+    /// Damaged files that were set aside. They can hold old copies, so every delete has to cover them too.
+    private func damagedFiles() throws -> [URL] {
+        try FileManager.default.contentsOfDirectory(at: fileURL.deletingLastPathComponent(), includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasPrefix("History-damaged-") }
     }
 
     // MARK: Adding
@@ -170,8 +177,8 @@ public actor HistoryStore {
             stats.itemCount = Int($0.int(0))
             stats.pinnedCount = Int($0.int(1))
         }
-        for suffix in ["", "-wal"] {
-            let attributes = try? FileManager.default.attributesOfItem(atPath: fileURL.path + suffix)
+        for path in [fileURL.path, fileURL.path + "-wal"] + (try damagedFiles().map(\.path)) {
+            let attributes = try? FileManager.default.attributesOfItem(atPath: path)
             stats.bytesOnDisk += (attributes?[.size] as? NSNumber)?.int64Value ?? 0
         }
         return stats
@@ -227,6 +234,25 @@ public actor HistoryStore {
         try database.run(keepPinned ? "DELETE FROM items WHERE pinned = 0" : "DELETE FROM items")
         try database.execute("VACUUM")
         try clearJournal()
+        for file in try damagedFiles() { try FileManager.default.removeItem(at: file) }
+    }
+
+    /// How many items a change of setting would delete right away.
+    public func countExpired(_ retention: Retention, now: Date = Date()) throws -> Int {
+        guard let cutoff = retention.cutoff(from: now) else { return 0 }
+        var count = 0
+        try database.query("SELECT count(*) FROM items WHERE pinned = 0 AND copied < ?", [.real(cutoff.timeIntervalSince1970)]) {
+            count = Int($0.int(0))
+        }
+        return count
+    }
+
+    /// Images whose words have not been read yet, for example because the app was closed first.
+    public func imagesWithoutText(limit: Int = 50) throws -> [Int64] {
+        var ids: [Int64] = []
+        try database.query("SELECT id FROM items WHERE kind = 'image' AND image_text IS NULL ORDER BY copied DESC LIMIT ?",
+                           [SQLValue(limit)]) { ids.append($0.int(0)) }
+        return ids
     }
 
     /// Removes unpinned items that are older than the limit and reports how many went.
@@ -238,6 +264,11 @@ public actor HistoryStore {
         if removed > 0 {
             try database.execute("VACUUM")
             try clearJournal()
+        }
+        for file in try damagedFiles() {
+            // The name carries the moment it was set aside.
+            let stamp = Double(file.deletingPathExtension().lastPathComponent.split(separator: "-").last ?? "") ?? 0
+            if stamp < cutoff.timeIntervalSince1970 { try FileManager.default.removeItem(at: file) }
         }
         return removed
     }

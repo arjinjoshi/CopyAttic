@@ -1,0 +1,199 @@
+import AppKit
+import CopyAtticCore
+import SwiftUI
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let preferences = Preferences()
+    private var model: AppModel!
+    private var panel: PanelController!
+    private var statusItem: StatusItemController!
+    private var hotKey: HotKey!
+    private var settingsWindow: NSWindow?
+    private var welcomeWindow: NSWindow?
+    private var pruneTimer: Timer?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        guard !isAlreadyRunning() else { return NSApp.terminate(nil) }
+        NSApp.mainMenu = makeMenu()
+        do {
+            let folder = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+                .appending(path: "CopyAttic")
+            let store = try HistoryStore(directory: folder)
+            model = AppModel(preferences: preferences, store: store, pasteboard: Self.pasteboard)
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "CopyAttic can\u{2019}t open its history"
+            alert.informativeText = "Check that your disk isn\u{2019}t full, then open CopyAttic again.\n\n\(error)"
+            alert.runModal()
+            return NSApp.terminate(nil)
+        }
+        panel = PanelController(model: model)
+        statusItem = StatusItemController(model: model, panel: panel)
+        hotKey = HotKey { [weak self] in self?.panel.toggleFull() }
+        if let problem = hotKey.use(preferences.shortcut) {
+            model.show(Toast(message: "\(problem) Choose another shortcut in Settings."))
+        }
+        model.openSettings = { [weak self] in self?.showSettings() }
+        model.confirmDeleteAll = { [weak self] in self?.confirmDeleteAll() }
+        watchApps()
+        schedulePruning()
+        #if DEMO
+        Demo.prepare(model) { [weak self] in self?.begin() }
+        #else
+        begin()
+        #endif
+    }
+
+    private func begin() {
+        model.start()
+        if !preferences.hasSeenWelcome { showWelcome() }
+    }
+
+    private static var pasteboard: NSPasteboard {
+        #if DEMO
+        Demo.pasteboard
+        #else
+        .general
+        #endif
+    }
+
+    /// Opening the app again from Finder or Spotlight shows the history.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if welcomeWindow == nil, !panel.isOpen { panel.toggleFull() }
+        return false
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    private func isAlreadyRunning() -> Bool {
+        guard let id = Bundle.main.bundleIdentifier else { return false }
+        return NSRunningApplication.runningApplications(withBundleIdentifier: id).contains { $0 != .current && !$0.isTerminated }
+    }
+
+    private func watchApps() {
+        func report(_ app: NSRunningApplication?) {
+            model.monitor.appBecameActive(SourceApp(id: app?.bundleIdentifier, name: app?.localizedName))
+        }
+        report(NSWorkspace.shared.frontmostApplication)
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            let source = SourceApp(id: app?.bundleIdentifier, name: app?.localizedName)
+            MainActor.assumeIsolated { self.model.monitor.appBecameActive(source) }
+        }
+    }
+
+    private func schedulePruning() {
+        let prune: @Sendable (Any) -> Void = { _ in
+            MainActor.assumeIsolated { _ = Task { await self.model.pruneNow() } }
+        }
+        pruneTimer = Timer.scheduledTimer(withTimeInterval: 3_600, repeats: true, block: prune)
+        pruneTimer?.tolerance = 300
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main, using: prune)
+    }
+
+    private func changeShortcut(_ shortcut: Shortcut) -> String? {
+        if let problem = hotKey.use(shortcut) { return problem }
+        preferences.shortcut = shortcut
+        return nil
+    }
+
+    // MARK: Windows
+
+    private func showSettings() {
+        panel.close()
+        if settingsWindow == nil {
+            let tabs = NSTabViewController()
+            tabs.tabStyle = .toolbar
+            let change: (Shortcut) -> String? = { [weak self] in self?.changeShortcut($0) }
+            tabs.addTabViewItem(tab("General", "gearshape", GeneralSettings(model: model, preferences: preferences, changeShortcut: change)))
+            tabs.addTabViewItem(tab("History", "clock.arrow.circlepath", HistorySettings(model: model, preferences: preferences)))
+            tabs.addTabViewItem(tab("Privacy", "hand.raised", PrivacySettings(model: model, preferences: preferences)))
+            tabs.addTabViewItem(tab("About", "info.circle", AboutSettings()))
+            let window = NSWindow(contentViewController: tabs)
+            window.styleMask = [.titled, .closable, .miniaturizable]
+            window.toolbarStyle = .preference
+            window.isReleasedWhenClosed = false
+            window.center()
+            settingsWindow = window
+        }
+        bringForward(settingsWindow)
+    }
+
+    private func tab(_ title: String, _ symbol: String, _ view: some View) -> NSTabViewItem {
+        let controller = NSHostingController(rootView: view.tint(Theme.accent))
+        controller.title = title
+        controller.sizingOptions = .preferredContentSize
+        let item = NSTabViewItem(viewController: controller)
+        item.label = title
+        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        return item
+    }
+
+    private func showWelcome() {
+        let view = WelcomeView(model: model, preferences: preferences, changeShortcut: { [weak self] in self?.changeShortcut($0) },
+                               finish: { [weak self] in self?.finishWelcome(opensAtLogin: $0) })
+        let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+        window.styleMask = [.titled, .closable, .fullSizeContentView]
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.title = "Welcome to CopyAttic"
+        window.isReleasedWhenClosed = false
+        window.center()
+        welcomeWindow = window
+        bringForward(window)
+    }
+
+    private func finishWelcome(opensAtLogin: Bool) {
+        preferences.hasSeenWelcome = true
+        welcomeWindow?.close()
+        welcomeWindow = nil
+        if opensAtLogin != LoginItem.isOn, let problem = LoginItem.set(opensAtLogin) { model.show(Toast(message: problem)) }
+        model.monitor.askForAccess { Task { @MainActor in self.model.refreshAccess() } }
+    }
+
+    private func bringForward(_ window: NSWindow?) {
+        NSApp.activate()
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    private func confirmDeleteAll() {
+        panel.close()
+        let pinned = model.stats.pinnedCount
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Delete everything you\u{2019}ve copied?"
+        alert.informativeText = "This removes \(Format.count(model.stats.itemCount, "item", "items")) from this Mac. You can\u{2019}t undo it."
+        let deleteAll = alert.addButton(withTitle: "Delete Everything")
+        deleteAll.hasDestructiveAction = true
+        if pinned > 0 { alert.addButton(withTitle: "Keep \(Format.count(pinned, "Pinned Item", "Pinned Items"))") }
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        NSApp.activate()
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: model.deleteAll(keepPinned: false)
+        case .alertSecondButtonReturn where pinned > 0: model.deleteAll(keepPinned: true)
+        default: break
+        }
+    }
+
+    /// Without a main menu, ⌘C, ⌘V and ⌘A would not work in the search field.
+    private func makeMenu() -> NSMenu {
+        let main = NSMenu()
+        let app = NSMenu()
+        app.addItem(withTitle: "Quit CopyAttic", action: #selector(NSApplication.terminate), keyEquivalent: "q")
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll), keyEquivalent: "a")
+        let window = NSMenu(title: "Window")
+        window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose), keyEquivalent: "w")
+        for menu in [app, edit, window] {
+            let item = NSMenuItem()
+            item.submenu = menu
+            main.addItem(item)
+        }
+        return main
+    }
+}

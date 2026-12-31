@@ -90,6 +90,53 @@ import Testing
         #expect(skipped() == .tooLarge)
     }
 
+    /// A real black-and-white PNG of 20,000 by 10,000 pixels that takes up only a few kilobytes.
+    static func pixelBomb() throws -> Data {
+        func bytes(_ value: UInt32) -> Data { withUnsafeBytes(of: value.bigEndian) { Data($0) } }
+        func chunk(_ name: String, _ body: Data) -> Data {
+            let content = Data(name.utf8) + body
+            var crc: UInt32 = 0xFFFF_FFFF
+            for byte in content {
+                crc ^= UInt32(byte)
+                for _ in 0..<8 { crc = crc & 1 == 1 ? (crc >> 1) ^ 0xEDB8_8320 : crc >> 1 }
+            }
+            return bytes(UInt32(body.count)) + content + bytes(~crc)
+        }
+        let rawCount = 10_000 * (1 + 20_000 / 8)
+        let packed = try (Data(count: rawCount) as NSData).compressed(using: .zlib) as Data
+        // The checksum of nothing but zeros.
+        let checksum = UInt32(rawCount % 65_521) << 16 | 1
+        return Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+            + chunk("IHDR", bytes(20_000) + bytes(10_000) + Data([1, 0, 0, 0, 0]))
+            + chunk("IDAT", Data([0x78, 0x9C]) + packed + bytes(checksum)) + chunk("IEND", Data())
+    }
+
+    @Test func refusesImagesThatUnpackIntoTooManyPixels() throws {
+        let bomb = try Self.pixelBomb()
+        #expect(bomb.count < 100_000)
+        let size = try #require(ImageTools.size(of: bomb))
+        #expect(size.width == 20_000 && size.height == 10_000)
+        board.clearContents()
+        board.setData(bomb, forType: .png)
+        #expect(skipped() == .tooLarge)
+        #expect(ImageTools.png(from: bomb) == nil)
+        #expect(ImageTools.downsample(bomb, maxPixels: 100) == nil)
+    }
+
+    @Test func aPrivateCopyArrivingMidReadIsNeverKept() {
+        set("harmless")
+        var swapped = false
+        let outcome = PasteboardReader.read(board, betweenSteps: {
+            guard !swapped else { return }
+            swapped = true
+            set("hunter2", extra: ["org.nspasteboard.ConcealedType": Data()])
+        })
+        guard case .skipped(.markedPrivate) = outcome else {
+            Issue.record("kept a private copy: \(outcome)")
+            return
+        }
+    }
+
     @Test func readsLargeTextQuickly() async throws {
         let big = String(repeating: "All work and no play. ", count: 480_000)
         set(big)

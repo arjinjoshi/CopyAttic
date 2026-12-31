@@ -131,15 +131,19 @@ private struct AccessBanner: View {
     let model: AppModel
 
     var body: some View {
-        if model.access != .allowed {
+        if model.access == .denied || model.access == .asksEveryTime {
             HStack(spacing: 10) {
                 Image(systemName: "hand.raised.fill")
                 Text(model.access == .denied
                     ? "macOS is blocking CopyAttic from the clipboard, so new copies aren\u{2019}t saved."
-                    : "macOS asks you about every copy. Choose Always Allow to stop that.")
+                    : "macOS asks you about every copy. Set CopyAttic to Allow under Paste from Other Apps to stop that.")
                     .font(.system(size: 12, weight: .medium))
                 Spacer()
-                Button("Open System Settings") { SystemSettings.openClipboard() }.controlSize(.small)
+                Button { SystemSettings.openClipboard() } label: {
+                    Text("Open System Settings").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 10).frame(height: 22).background(Theme.ink, in: .rect(cornerRadius: 6))
+                }
+                .buttonStyle(.plain)
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
             .foregroundStyle(Theme.ink)

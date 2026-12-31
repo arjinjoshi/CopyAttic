@@ -27,7 +27,7 @@ struct GeneralSettings: View {
                     Text("Paste straight away")
                     Text("Choosing an item pastes it into the app you\u{2019}re using, instead of only copying it.")
                 }
-                .onChange(of: preferences.pastesOnClick) { _, on in if on, !canPaste { PasteService.askForPermission() } }
+                .onChange(of: preferences.pastesOnClick) { _, on in if on, !canPaste { PasteService.askToPaste() } }
                 if preferences.pastesOnClick, !canPaste {
                     HStack {
                         Label("Needs the Accessibility permission. Until then, items are only copied.", systemImage: "hand.raised")
@@ -155,7 +155,8 @@ struct PrivacySettings: View {
                 LabeledContent("Clipboard access") {
                     switch model.access {
                     case .allowed: Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                    case .asksEveryTime: Button("Choose Always Allow\u{2026}") { SystemSettings.openClipboard() }
+                    case .notAsked: Button("Allow\u{2026}") { Task { await model.askForAccess() } }
+                    case .asksEveryTime: Button("Asks every time. Set to Allow\u{2026}") { SystemSettings.openClipboard() }
                     case .denied: Button("Blocked. Fix in System Settings\u{2026}") { SystemSettings.openClipboard() }
                     }
                 }

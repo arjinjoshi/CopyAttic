@@ -47,10 +47,13 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     private(set) var isOpen = false
+    /// Asked before opening. Lets setup be finished first.
+    var canOpen: () -> Bool = { true }
 
     /// Opens the full window in the middle of the screen the pointer is on.
     func toggleFull() {
         if isOpen { return close() }
+        guard canOpen() else { return }
         var screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         #if DEMO
         if Demo.staysOpen { screen = NSScreen.screens.first }
@@ -67,6 +70,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     /// Opens the slim list right under the menu bar icon.
     func toggleCompact(under button: NSStatusBarButton) {
         if isOpen { return close() }
+        guard canOpen() else { return }
         guard Date().timeIntervalSince(closedAt) > 0.25, let window = button.window else { return }
         var icon = window.convertToScreen(button.convert(button.bounds, to: nil))
         var area = (window.screen ?? NSScreen.main)?.visibleFrame ?? icon

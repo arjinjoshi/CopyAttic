@@ -39,7 +39,7 @@ extension SourceApp {
     }
 }
 
-enum ClipboardAccess { case allowed, asksEveryTime, denied }
+enum ClipboardAccess { case notAsked, allowed, asksEveryTime, denied }
 
 /// Everything the windows show, and every action they offer.
 @MainActor @Observable
@@ -50,6 +50,7 @@ final class AppModel {
     let preferences: Preferences
     @ObservationIgnored let store: HistoryStore
     @ObservationIgnored private let isRealClipboard: Bool
+    @ObservationIgnored private var hasRead = false
     @ObservationIgnored private(set) var monitor: ClipboardMonitor!
 
     private(set) var items: [ClipItem] = []
@@ -111,7 +112,6 @@ final class AppModel {
 
     func start() {
         startReadingImages()
-        monitor.start()
         refreshAccess()
         reload(selectFirst: true)
         Task { await pruneNow() }
@@ -177,6 +177,9 @@ final class AppModel {
     }
 
     func refreshAccess(readFailed: Bool = false) {
+        #if DEMO
+        if let pretend = Demo.pretendAccess { return access = pretend == .notAsked && hasRead ? .allowed : pretend }
+        #endif
         guard isRealClipboard, #available(macOS 15.4, *) else { return access = .allowed }
         Task {
             guard let behavior = try? await monitor.perform({ $0.accessBehavior }) else { return }
@@ -184,9 +187,17 @@ final class AppModel {
             case .alwaysAllow: .allowed
             case .alwaysDeny: .denied
             case .ask: .asksEveryTime
-            default: readFailed ? .denied : .allowed
+            // Never asked, or a macOS that doesn't ask. Only a read shows which of the two it is.
+            default: readFailed ? .denied : hasRead || preferences.hasSeenWelcome ? .allowed : .notAsked
             }
         }
+    }
+
+    /// Reads the clipboard once, which is what makes macOS ask. The text is thrown away.
+    func askForAccess() async {
+        _ = await clipboardText()
+        hasRead = true
+        refreshAccess()
     }
 
     /// For text the user copies or pastes inside CopyAttic's own fields.
@@ -384,9 +395,9 @@ final class AppModel {
     // MARK: Pasting one by one
 
     func startOneByOne() {
-        guard PasteService.isAllowed else {
-            PasteService.askForPermission()
-            return show(Toast(message: "Allow CopyAttic under Accessibility first, so it can tell when you press \u{2318}V."))
+        guard PasteService.canNoticePaste else {
+            PasteService.askToNoticePaste()
+            return show(Toast(message: "Allow CopyAttic under Input Monitoring first, so it can tell when you press \u{2318}V."))
         }
         let queue = picks
         guard let first = queue.next else { return }
@@ -396,6 +407,7 @@ final class AppModel {
                 oneByOne = queue
                 picks.clear()
                 closePanel(true)
+                if let pasteWatcher { NSEvent.removeMonitor(pasteWatcher) }
                 pasteWatcher = PasteService.onPaste { [weak self = self] in self?.didPasteOne() }
             } catch {
                 report(error)

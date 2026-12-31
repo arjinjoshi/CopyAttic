@@ -20,6 +20,13 @@ enum Demo {
         }
     }
 
+    /// Shows how the app looks on a macOS that asks before letting it read: --access ask, denied or new.
+    static let pretendAccess: ClipboardAccess? = {
+        let arguments = CommandLine.arguments
+        guard let index = arguments.firstIndex(of: "--access"), arguments.count > index + 1 else { return nil }
+        return ["ask": .asksEveryTime, "denied": .denied, "new": .notAsked][arguments[index + 1]]
+    }()
+
     /// The app that dummy copies seem to come from while a scene plays.
     static var source: SourceApp?
 

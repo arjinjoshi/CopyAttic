@@ -29,6 +29,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return NSApp.terminate(nil)
         }
         panel = PanelController(model: model)
+        panel.canOpen = { [weak self] in
+            guard let self, !self.preferences.hasSeenWelcome else { return true }
+            self.showWelcome()
+            return false
+        }
         statusItem = StatusItemController(model: model, panel: panel)
         hotKey = HotKey { [weak self] in self?.panel.toggleFull() }
         if let problem = hotKey.use(preferences.shortcut) {
@@ -48,7 +53,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func begin() {
         model.start()
-        if !preferences.hasSeenWelcome { showWelcome() }
+        // Nothing is read or saved until the welcome screen has explained why.
+        if preferences.hasSeenWelcome { model.monitor.start() } else { showWelcome() }
     }
 
     #if DEMO
@@ -154,6 +160,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showWelcome() {
+        if let welcomeWindow { return bringForward(welcomeWindow) }
         let view = WelcomeView(model: model, preferences: preferences, changeShortcut: { [weak self] in self?.changeShortcut($0) },
                                finish: { [weak self] in self?.finishWelcome(opensAtLogin: $0) })
         let window = NSWindow(contentViewController: NSHostingController(rootView: view))
@@ -172,7 +179,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         welcomeWindow?.close()
         welcomeWindow = nil
         if opensAtLogin != LoginItem.isOn, let problem = LoginItem.set(opensAtLogin) { model.show(Toast(message: problem)) }
-        model.monitor.askForAccess { Task { @MainActor in self.model.refreshAccess() } }
+        model.monitor.start()
+        model.refreshAccess()
     }
 
     private func bringForward(_ window: NSWindow?) {

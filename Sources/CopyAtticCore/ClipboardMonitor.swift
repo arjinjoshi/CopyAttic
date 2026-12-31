@@ -100,14 +100,6 @@ public final class ClipboardMonitor: @unchecked Sendable {
         }
     }
 
-    /// Reads once so macOS shows its permission question while the welcome screen explains it.
-    public func askForAccess(then finished: @escaping @Sendable () -> Void) {
-        queue.async { [self] in
-            _ = pasteboard.string(forType: .string)
-            finished()
-        }
-    }
-
     private func check() {
         let started = Date()
         let since = lastCheck.addingTimeInterval(-margin)

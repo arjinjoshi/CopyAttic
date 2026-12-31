@@ -1,15 +1,16 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// Presses ⌘V for the user, and notices when the user presses it. Both need the Accessibility permission.
+/// Presses ⌘V for the user, and notices when the user presses it. macOS treats these as two permissions:
+/// pressing keys is under Accessibility, noticing them is under Input Monitoring.
 @MainActor
 enum PasteService {
-    static var isAllowed: Bool { AXIsProcessTrusted() }
+    static var isAllowed: Bool { CGPreflightPostEventAccess() || AXIsProcessTrusted() }
+    static var canNoticePaste: Bool { CGPreflightListenEventAccess() || AXIsProcessTrusted() }
 
-    static func askForPermission() {
-        let prompt = "AXTrustedCheckOptionPrompt" as CFString
-        AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary)
-    }
+    // Sandboxed apps get no question from the older AXIsProcessTrustedWithOptions, so these newer calls are used.
+    static func askToPaste() { _ = CGRequestPostEventAccess() }
+    static func askToNoticePaste() { _ = CGRequestListenEventAccess() }
 
     static func pressPaste() {
         let key = keyCode(for: "v") ?? CGKeyCode(kVK_ANSI_V)

@@ -34,7 +34,9 @@ Apple checks apps only for developers who pay for its yearly programme, and Copy
 
 1. Close the warning. Don't move the app to the Trash.
 2. Open **System Settings › Privacy & Security** and scroll down to the message about CopyAttic.
-3. Click **Open Anyway** and confirm.
+3. Click **Open Anyway** and confirm. The button is there for about an hour after you tried to open the app, so try again if you don't see it.
+
+These are [Apple's own steps](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unidentified-developer-mh40616/mac), and Apple rightly tells people to be careful with them.
 
 Only do this for a copy you downloaded from this page. To make sure the file is the real one, compare its checksum with the one on the release page:
 

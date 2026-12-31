@@ -16,6 +16,14 @@ public struct FileReference: Codable, Equatable, Sendable {
     }
 
     public var name: String { (path as NSString).lastPathComponent }
+
+    /// Adds a bookmark if the app was given access to the file, which is normally the case. Trying without access
+    /// would make macOS ask the user about the folder the file is in, so `access` is checked first. That never asks.
+    public func bookmarked() -> FileReference {
+        guard access(path, R_OK) == 0 else { return self }
+        let options: URL.BookmarkCreationOptions = [.withSecurityScope, .securityScopeAllowOnlyReadAccess]
+        return FileReference(path: path, bookmark: (try? URL(filePath: path).bookmarkData(options: options)) ?? bookmark)
+    }
 }
 
 /// The full contents of one copy, loaded only when it is needed.

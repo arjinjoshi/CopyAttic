@@ -129,12 +129,22 @@ final class AppModel {
             do {
                 let item = try await store.add(draft)
                 if item.kind == .image, item.imageText == nil { imageQueue?.yield(item.id) }
+                if item.kind == .file { rememberFiles(draft.payload.files, for: item.id) }
                 refreshAccess()
                 showCopied()
                 reload(animated: true)
             } catch {
                 report(error)
             }
+        }
+    }
+
+    /// Done after saving, because a file on a slow or sleeping disk can take a while to answer.
+    private func rememberFiles(_ files: [FileReference], for id: Int64) {
+        let store = store
+        Task.detached(priority: .utility) {
+            let found = files.map { $0.bookmarked() }
+            if found.contains(where: { $0.bookmark != nil }) { try? await store.setFiles(found, for: id) }
         }
     }
 

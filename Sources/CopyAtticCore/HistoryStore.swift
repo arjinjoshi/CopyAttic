@@ -92,7 +92,8 @@ public actor HistoryStore {
                     WHERE id = ?
                     """, [.real(now.timeIntervalSince1970), SQLValue(draft.sourceID), SQLValue(draft.sourceName),
                           SQLValue(draft.payload.isRich), SQLValue(draft.payload.byteCount), .int(existing)])
-                try savePayload(draft.payload, for: existing)
+                // The same files have the same paths, and the saved ones may already have bookmarks.
+                if draft.payload.kind != .file { try savePayload(draft.payload, for: existing) }
                 return existing
             }
             let item = ClipItem(
@@ -212,6 +213,10 @@ public actor HistoryStore {
 
     public func setPinned(_ id: Int64, _ pinned: Bool) throws {
         try database.run("UPDATE items SET pinned = ? WHERE id = ?", [SQLValue(pinned), .int(id)])
+    }
+
+    public func setFiles(_ files: [FileReference], for id: Int64) throws {
+        try database.run("UPDATE payloads SET files = ? WHERE item_id = ?", [SQLValue(try JSONEncoder().encode(files)), .int(id)])
     }
 
     public func setImageText(_ text: String, for id: Int64) throws {

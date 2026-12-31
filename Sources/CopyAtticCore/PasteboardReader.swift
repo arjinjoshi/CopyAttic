@@ -77,10 +77,7 @@ public enum PasteboardReader {
     private static func readFiles(_ pasteboard: NSPasteboard) -> ReadOutcome? {
         let options: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
         guard let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: options) as? [URL], !urls.isEmpty else { return nil }
-        let files = urls.map { url in
-            FileReference(path: url.path, bookmark: try? url.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess]))
-        }
-        return .draft(ClipDraft(payload: ClipPayload(kind: .file, files: files)))
+        return .draft(ClipDraft(payload: ClipPayload(kind: .file, files: urls.map { FileReference(path: $0.path) })))
     }
 
     private static func readImage(_ pasteboard: NSPasteboard, _ type: NSPasteboard.PasteboardType) -> ReadOutcome? {

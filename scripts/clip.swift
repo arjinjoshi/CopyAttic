@@ -14,6 +14,10 @@ case "copy": board.clearContents(); board.setString(args[2], forType: .string)
 case "private": board.clearContents(); board.setString(args[2], forType: .string); board.setString("", forType: .init("org.nspasteboard.ConcealedType"))
 // Draws after emptying the clipboard, as slow apps do. That gap once made CopyAttic miss the copy.
 case "image": board.clearContents(); board.setData(picture(args[2], Int(args[3])!, Int(args[4])!), forType: .png)
+// macOS lets CopyAttic open a copied file only while the app it was copied from is running, so this stays a while.
+case "file":
+    board.clearContents(); board.writeObjects(args.dropFirst(3).map { URL(filePath: $0) as NSURL })
+    RunLoop.current.run(until: Date() + Double(args[2])!)
 case "burst":
     let count = Int(args[2])!, gap = Double(args[3])!
     for i in 1...count { board.clearContents(); board.setString("Rapid copy \(i)", forType: .string); Thread.sleep(forTimeInterval: gap) }
@@ -21,5 +25,7 @@ case "big":
     board.clearContents(); board.setString(String(repeating: "Ten megabytes of practice text. ", count: Int(args[2])! * 32_768), forType: .string)
 default:
     print("change \(board.changeCount)", (board.types ?? []).map(\.rawValue).joined(separator: ", "))
+    let files = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+    if !files.isEmpty { print("files:", files.map { "\($0.lastPathComponent) \((try? Data(contentsOf: $0).count) ?? -1) bytes" }.joined(separator: ", ")) }
     print("text:", (board.string(forType: .string) ?? "none").prefix(300))
 }

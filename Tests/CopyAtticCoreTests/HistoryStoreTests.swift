@@ -138,6 +138,21 @@ let start = Date(timeIntervalSince1970: 1_800_000_000)
         #expect(try await store.page(filter: .text).map(\.title) == ["plain"])
     }
 
+    @Test func fileBookmarksAreAddedLaterAndKept() async throws {
+        let copy = ClipDraft(payload: ClipPayload(kind: .file, files: [FileReference(path: "/tmp/a.pdf")]))
+        let item = try await store.add(copy)
+        let found = [FileReference(path: "/tmp/a.pdf", bookmark: Data([1, 2]))]
+        try await store.setFiles(found, for: item.id)
+        #expect(try await store.payload(for: item.id)?.files == found)
+        // Copying the same file again, this time without access to it, must not lose the way to it.
+        try await store.add(copy)
+        #expect(try await store.payload(for: item.id)?.files == found)
+        // An item deleted in the meantime stays deleted.
+        _ = try await store.delete(item.id)
+        try await store.setFiles(found, for: item.id)
+        #expect(try await store.payload(for: item.id) == nil)
+    }
+
     @Test func historySurvivesReopening() async throws {
         let payload = ClipPayload(kind: .text, text: "kept", rtf: Data("rtf".utf8), html: Data("<b>kept</b>".utf8))
         let item = try await store.add(ClipDraft(payload: payload))

@@ -169,6 +169,27 @@ import Testing
         #expect(try draft().payload.kind == .text)
     }
 
+    /// Opening a file the app has no access to makes macOS ask the user about their Desktop or Documents, and the
+    /// clipboard would wait for the answer.
+    @Test func filesAreSavedWithoutOpeningThem() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let open = folder.appending(path: "open.txt"), locked = folder.appending(path: "locked.txt")
+        for url in [open, locked] { try Data("x".utf8).write(to: url) }
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
+        let source = NSPasteboard.withUniqueName()
+        defer { source.releaseGlobally() }
+        source.clearContents()
+        source.writeObjects([open as NSURL, locked as NSURL])
+
+        guard case .draft(let draft) = PasteboardReader.read(source, expecting: source.changeCount) else { Issue.record("not read"); return }
+        #expect(draft.payload.files.map(\.name) == ["open.txt", "locked.txt"])
+        #expect(draft.payload.files.allSatisfy { $0.bookmark == nil })
+        // Later, only the file the app may read gets a bookmark.
+        #expect(draft.payload.files.map { $0.bookmarked().bookmark != nil } == [true, false])
+    }
+
     @Test func filesRoundTripAndMissingOnesAreReported() throws {
         let folder = temporaryDirectory()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

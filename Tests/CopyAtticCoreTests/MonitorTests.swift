@@ -32,6 +32,13 @@ import Testing
 
     private func settle() async { try? await Task.sleep(for: .milliseconds(180)) }
 
+    /// Waits for the events themselves, because a busy test machine can need longer than any fixed pause.
+    /// Then a little more, so an event that should not be there would still be seen.
+    private func settle(until count: Int) async {
+        for _ in 0..<100 where recorder.all.count < count { try? await Task.sleep(for: .milliseconds(50)) }
+        await settle()
+    }
+
     private func monitor() async -> ClipboardMonitor {
         let recorder = recorder
         let monitor = ClipboardMonitor(pasteboard: board, interval: 0.05, frontmost: { nil }, onEvent: { recorder.add($0) })
@@ -45,9 +52,9 @@ import Testing
 
     @Test func keepsCopiesInOrderAndIgnoresWhatWasThereBefore() async {
         let monitor = await monitor()
-        for word in ["one", "two", "three"] {
+        for (index, word) in ["one", "two", "three"].enumerated() {
             await copy(word, monitor)
-            await settle()
+            await settle(until: index + 1)
         }
         #expect(recorder.all == ["one from Notes", "two from Notes", "three from Notes"])
         withExtendedLifetime(monitor) {}
@@ -59,8 +66,7 @@ import Testing
         _ = try? await monitor.perform { $0.clearContents() }
         try? await Task.sleep(for: .milliseconds(400))
         _ = try? await monitor.perform { $0.setString("worth the wait", forType: .string) }
-        await settle()
-        await settle()
+        await settle(until: 1)
         #expect(recorder.all == ["worth the wait from Notes"])
         withExtendedLifetime(monitor) {}
     }
@@ -74,6 +80,7 @@ import Testing
             // Uneven on purpose, so the copies land at different points between two checks.
             try? await Task.sleep(for: .milliseconds(170 + number * 7))
         }
+        await settle(until: 12)
         #expect(recorder.all == Array(repeating: "skipped markedPrivate", count: 12))
         withExtendedLifetime(monitor) {}
     }
@@ -86,7 +93,7 @@ import Testing
         monitor.setPaused(false)
         await settle()
         await copy("public", monitor)
-        await settle()
+        await settle(until: 1)
         #expect(recorder.all == ["public from Notes"])
     }
 
@@ -106,9 +113,10 @@ import Testing
         await settle()
         #expect(recorder.all.isEmpty)
 
-        try? await Task.sleep(for: .milliseconds(500))
+        // Long enough that the vault no longer counts as recent, even if a check comes late.
+        try? await Task.sleep(for: .seconds(1))
         await copy("fine", monitor)
-        await settle()
+        await settle(until: 1)
         #expect(recorder.all == ["fine from c"])
     }
 

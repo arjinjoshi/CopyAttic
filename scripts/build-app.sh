@@ -24,7 +24,10 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BINARY" "$APP/Contents/MacOS/CopyAttic"
 strip -rSTx "$APP/Contents/MacOS/CopyAttic" 2>/dev/null
 cp Resources/Info.plist "$APP/Contents/Info.plist"
-[[ -f Resources/AppIcon.icns ]] && cp Resources/AppIcon.icns "$APP/Contents/Resources/"
+mkdir -p .build/icon
+xcrun actool design/AppIcon.icon --compile .build/icon --app-icon AppIcon --platform macosx --minimum-deployment-target 14.0 \
+    --output-partial-info-plist .build/icon/partial.plist >/dev/null
+cp .build/icon/Assets.car .build/icon/AppIcon.icns "$APP/Contents/Resources/"
 [[ -f LICENSE ]] && cp LICENSE "$APP/Contents/Resources/"
 plutil -replace CFBundleIdentifier -string "$ID" "$APP/Contents/Info.plist"
 plutil -replace CFBundleName -string "$NAME" "$APP/Contents/Info.plist"

@@ -24,27 +24,32 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     private func keepUpToDate() {
         withObservationTracking {
-            draw(isTicked: false, isPaused: model.isPaused, waiting: model.oneByOne.ids.count)
+            draw(isPaused: model.isPaused, waiting: model.oneByOne.ids.count)
         } onChange: { [weak self] in
             Task { @MainActor in self?.keepUpToDate() }
         }
     }
 
-    private func draw(isTicked: Bool, isPaused: Bool, waiting: Int) {
-        item.button?.image = Icons.menuBar(isPaused: isPaused, isTicked: isTicked)
+    private func draw(tick: Double? = nil, isPaused: Bool, waiting: Int) {
+        item.button?.image = Icons.menuBar(isPaused: isPaused, tick: tick)
         item.button?.title = waiting > 0 ? " \(waiting)" : ""
         item.button?.toolTip = isPaused ? "CopyAttic is paused" : "CopyAttic"
         item.button?.setAccessibilityLabel(isPaused ? "CopyAttic, paused" : "CopyAttic")
     }
 
-    /// Shows a tick for a moment, so the user can see that a copy was kept.
+    /// Draws a tick for a moment, so the user can see that a copy was kept.
     private func tick() {
-        draw(isTicked: true, isPaused: false, waiting: model.oneByOne.ids.count)
         tickTask?.cancel()
         tickTask = Task {
-            try? await Task.sleep(for: .milliseconds(700))
+            let frames = Motion.isReduced ? 1 : 8
+            for frame in 1...frames {
+                draw(tick: Double(frame) / Double(frames), isPaused: false, waiting: model.oneByOne.ids.count)
+                try? await Task.sleep(for: .milliseconds(24))
+                if Task.isCancelled { return }
+            }
+            try? await Task.sleep(for: .milliseconds(600))
             guard !Task.isCancelled else { return }
-            draw(isTicked: false, isPaused: model.isPaused, waiting: model.oneByOne.ids.count)
+            draw(isPaused: model.isPaused, waiting: model.oneByOne.ids.count)
         }
     }
 

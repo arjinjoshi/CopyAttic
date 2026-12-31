@@ -12,6 +12,7 @@ private final class HistoryPanel: NSPanel {
 final class PanelController: NSObject, NSWindowDelegate {
     private static let fullSize = NSSize(width: 780, height: 520)
     private static let compactSize = NSSize(width: 400, height: 540)
+    private static let radius = 22.0
 
     private let model: AppModel
     private let panel: HistoryPanel
@@ -31,35 +32,26 @@ final class PanelController: NSObject, NSWindowDelegate {
         panel.isMovableByWindowBackground = true
         panel.backgroundColor = .clear
         panel.isOpaque = false
-        panel.hasShadow = true
-        panel.animationBehavior = .utilityWindow
+        panel.hasShadow = false
+        panel.animationBehavior = .none
         panel.title = "CopyAttic"
         panel.delegate = self
 
-        let background = NSVisualEffectView()
-        background.material = .popover
-        background.state = .active
-        background.maskImage = Self.roundedMask(radius: 18)
         let content = NSHostingView(rootView: HistoryView(model: model))
         content.sizingOptions = []
-        content.translatesAutoresizingMaskIntoConstraints = false
-        background.addSubview(content)
-        NSLayoutConstraint.activate([
-            content.topAnchor.constraint(equalTo: background.topAnchor),
-            content.bottomAnchor.constraint(equalTo: background.bottomAnchor),
-            content.leadingAnchor.constraint(equalTo: background.leadingAnchor),
-            content.trailingAnchor.constraint(equalTo: background.trailingAnchor),
-        ])
-        panel.contentView = background
-        model.closePanel = { [weak self] in self?.close() }
+        panel.contentView = ShadowView(around: Self.glass(around: content), radius: Self.radius)
+        model.closePanel = { [weak self] in self?.close(atOnce: $0) }
     }
 
-    var isOpen: Bool { panel.isVisible }
+    private(set) var isOpen = false
 
     /// Opens the full window in the middle of the screen the pointer is on.
     func toggleFull() {
         if isOpen { return close() }
-        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+        var screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+        #if DEMO
+        if Demo.staysOpen { screen = NSScreen.screens.first }
+        #endif
         guard let area = screen?.visibleFrame else { return }
         let size = Self.fullSize
         open(compact: false, frame: NSRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2 + area.height * 0.06,
@@ -77,23 +69,52 @@ final class PanelController: NSObject, NSWindowDelegate {
         open(compact: true, frame: NSRect(x: x, y: icon.minY - size.height - 6, width: size.width, height: size.height))
     }
 
+    /// - Parameter frame: Where the glass goes. The window itself is larger, to leave room for the shadow.
     private func open(compact: Bool, frame: NSRect) {
+        isOpen = true
         HoverGuard.usedKeyboard()
         model.panelWillOpen(compact: compact)
-        panel.setFrame(frame, display: true)
-        panel.makeKeyAndOrderFront(nil)
+        let final = frame.insetBy(dx: -ShadowView.margin, dy: -ShadowView.margin)
+        if Motion.isReduced {
+            panel.alphaValue = 1
+            panel.setFrame(final, display: true)
+            panel.makeKeyAndOrderFront(nil)
+        } else {
+            // The list drops out of the menu bar. The full window rises into place.
+            panel.alphaValue = 0
+            panel.setFrame(final.offsetBy(dx: 0, dy: compact ? 12 : -14), display: true)
+            panel.makeKeyAndOrderFront(nil)
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.2
+                context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
+                panel.animator().alphaValue = 1
+                panel.animator().setFrame(final, display: true)
+            }
+        }
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, event.window === self.panel else { return event }
             return self.handle(event) ? nil : event
         }
     }
 
-    func close() {
+    /// - Parameter atOnce: Skips the fade. Needed before pasting, because an open panel would catch the ⌘V itself.
+    func close(atOnce: Bool = false) {
         guard isOpen else { return }
+        isOpen = false
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
         closedAt = Date()
-        panel.orderOut(nil)
+        if atOnce || Motion.isReduced { return panel.orderOut(nil) }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.1
+            panel.animator().alphaValue = 0
+        } completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                // It may have been opened again during the fade.
+                if let self, !self.isOpen { self.panel.orderOut(nil) }
+            }
+        }
     }
 
     func windowDidResignKey(_ notification: Notification) {
@@ -122,14 +143,14 @@ final class PanelController: NSObject, NSWindowDelegate {
         case (126, .command): model.moveSelection(by: -model.items.count)
         case (121, _): model.moveSelection(by: 8)
         case (116, _): model.moveSelection(by: -8)
-        case (48, []): model.cycleFilter(by: 1)
-        case (48, .shift): model.cycleFilter(by: -1)
+        case (48, []): Motion.run(Motion.quick) { model.cycleFilter(by: 1) }
+        case (48, .shift): Motion.run(Motion.quick) { model.cycleFilter(by: -1) }
         case (36, []), (76, []):
             if !model.picks.isEmpty { model.usePicksTogether() } else if let id = model.selection { model.use(id) }
         case (36, .option): if let id = model.selection { model.use(id, plainText: true) }
         case (36, .shift):
             if let id = model.selection {
-                model.picks.toggle(id)
+                Motion.run(Motion.quick) { model.picks.toggle(id) }
                 model.moveSelection(by: 1)
             }
         case (51, .command): if let id = model.selection { model.delete(id) }
@@ -155,6 +176,29 @@ final class PanelController: NSObject, NSWindowDelegate {
         default: return false
         }
         return true
+    }
+
+    /// Real glass on macOS 26 and later, frosted blur before that. Both show what is behind the window, and
+    /// macOS makes both solid for people who have Reduce Transparency switched on.
+    private static func glass(around content: NSView) -> NSView {
+        if #available(macOS 26.0, *) {
+            content.wantsLayer = true
+            content.layer?.cornerRadius = radius
+            content.layer?.cornerCurve = .continuous
+            content.layer?.masksToBounds = true
+            let glass = NSGlassEffectView()
+            glass.cornerRadius = radius
+            glass.contentView = content
+            return glass
+        }
+        let blur = NSVisualEffectView()
+        blur.material = .hudWindow
+        blur.state = .active
+        blur.maskImage = roundedMask(radius: radius)
+        content.frame = blur.bounds
+        content.autoresizingMask = [.width, .height]
+        blur.addSubview(content)
+        return blur
     }
 
     private static func roundedMask(radius: CGFloat) -> NSImage {

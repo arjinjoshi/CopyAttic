@@ -24,6 +24,7 @@ struct HistoryView: View {
             Divider()
             Footer(model: model)
         }
+        .background(Theme.wash)
         .overlay(alignment: .bottom) { ToastView(model: model) }
         .tint(Theme.accent)
     }
@@ -35,7 +36,7 @@ private struct SearchBar: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .medium)).foregroundStyle(.secondary)
+            Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .medium)).foregroundStyle(Theme.quiet)
             TextField(model.isCompact ? "Search" : "Search everything you\u{2019}ve copied", text: $model.query)
                 .textFieldStyle(.plain)
                 .font(.system(size: 19))
@@ -77,24 +78,29 @@ private struct MoreMenu: View {
             Image(systemName: "ellipsis.circle").font(.system(size: 16))
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Theme.quiet)
         .accessibilityLabel("More")
     }
 }
 
 private struct FilterBar: View {
     @Bindable var model: AppModel
+    @Namespace private var highlight
 
     var body: some View {
         HStack(spacing: 6) {
             ForEach(ClipFilter.allCases, id: \.self) { filter in
                 let isOn = model.filter == filter
-                Button { model.filter = filter } label: {
+                Button { Motion.run(Motion.quick) { model.filter = filter } } label: {
                     Text(filter.label)
                         .font(.system(size: 12, weight: isOn ? .semibold : .regular))
                         .padding(.horizontal, 11).padding(.vertical, 4)
-                        .foregroundStyle(isOn ? AnyShapeStyle(Theme.ink) : AnyShapeStyle(.secondary))
-                        .background(isOn ? AnyShapeStyle(Theme.lamp) : AnyShapeStyle(.quaternary.opacity(0.6)), in: .capsule)
+                        .foregroundStyle(isOn ? AnyShapeStyle(Theme.ink) : AnyShapeStyle(Theme.quiet))
+                        .background {
+                            Capsule().fill(Color.primary.opacity(0.09))
+                            // One highlight that slides from filter to filter.
+                            if isOn { Capsule().fill(Theme.lamp).matchedGeometryEffect(id: "highlight", in: highlight) }
+                        }
                         .contentShape(.capsule)
                 }
                 .buttonStyle(.plain)
@@ -153,12 +159,14 @@ private struct ItemList: View {
                                 ItemRow(model: model, item: item, isSelected: model.selection == item.id,
                                         pick: model.picks.position(of: item.id), number: number(of: item))
                                     .id(item.id)
+                                    .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity),
+                                                            removal: .scale(scale: 0.94).combined(with: .opacity)))
                                     .onAppear { if item.id == model.items.last?.id { model.loadMore() } }
                             }
                         } header: {
                             Text(section.id)
                                 .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Theme.quiet)
                                 .padding(.horizontal, 10).padding(.top, 11).padding(.bottom, 4)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .accessibilityAddTraits(.isHeader)
@@ -210,22 +218,25 @@ private struct ItemRow: View {
             Leading(item: item)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 13)).lineLimit(1).truncationMode(item.kind == .link ? .middle : .tail)
-                Text(detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                Text(detail).font(.system(size: 11)).foregroundStyle(Theme.quiet).lineLimit(1)
             }
             Spacer(minLength: 4)
-            if item.isPinned { Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(Theme.accent) }
+            if item.isPinned {
+                Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(Theme.accent)
+                    .transition(.scale(scale: 0.2).combined(with: .opacity))
+            }
             trailing
         }
         .padding(.horizontal, 10)
         .frame(height: 50)
-        .background(isSelected ? Theme.lamp.opacity(0.28) : .clear, in: .rect(cornerRadius: 10))
+        .background(isSelected ? Theme.lamp.opacity(model.copiedID == item.id ? 0.55 : 0.28) : .clear, in: .rect(cornerRadius: 10))
         .contentShape(.rect)
         .onContinuousHover { phase in
             if case .active = phase, model.selection != item.id, HoverGuard.isRealHover() { model.selection = item.id }
         }
         .onTapGesture {
             if NSEvent.modifierFlags.contains(.command) || NSEvent.modifierFlags.contains(.shift) || !model.picks.isEmpty {
-                model.picks.toggle(item.id)
+                Motion.run(Motion.quick) { model.picks.toggle(item.id) }
             } else {
                 model.use(item.id, plainText: NSEvent.modifierFlags.contains(.option))
             }
@@ -246,15 +257,19 @@ private struct ItemRow: View {
     }
 
     @ViewBuilder private var trailing: some View {
-        if let pick {
+        if model.copiedID == item.id {
+            Image(systemName: "checkmark.circle.fill").font(.system(size: 16)).foregroundStyle(Theme.accent).frame(width: 20)
+                .transition(.scale(scale: 0.3).combined(with: .opacity))
+        } else if let pick {
             Text("\(pick)").font(.system(size: 11, weight: .bold, design: .rounded)).foregroundStyle(Theme.ink)
                 .frame(width: 20, height: 20).background(Theme.lamp, in: .circle)
+                .transition(.scale(scale: 0.3).combined(with: .opacity))
         } else if !model.picks.isEmpty {
             Circle().strokeBorder(.tertiary, lineWidth: 1.5).frame(width: 20, height: 20)
         } else if isSelected {
             Image(systemName: "doc.on.doc").font(.system(size: 13)).foregroundStyle(Theme.accent).frame(width: 20)
         } else if let number {
-            Text("\u{2318}\(number)").font(.system(size: 11, design: .rounded)).foregroundStyle(.tertiary)
+            Text("\u{2318}\(number)").font(.system(size: 11, design: .rounded)).foregroundStyle(Theme.faint)
         }
     }
 
@@ -290,7 +305,7 @@ private struct Leading: View {
                 Image(nsImage: icon).resizable().frame(width: 32, height: 32)
             } else {
                 Image(systemName: item.kind == .link ? "link" : "text.alignleft")
-                    .font(.system(size: 14)).foregroundStyle(.secondary)
+                    .font(.system(size: 14)).foregroundStyle(Theme.quiet)
                     .frame(width: 32, height: 32).background(.quaternary, in: .rect(cornerRadius: 7))
             }
         }
@@ -304,9 +319,9 @@ private struct EmptyHistory: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            Image(nsImage: Icons.menuBar()).resizable().renderingMode(.template).frame(width: 54, height: 54).foregroundStyle(.tertiary)
+            Image(nsImage: Icons.menuBar()).resizable().renderingMode(.template).frame(width: 54, height: 54).foregroundStyle(Theme.faint)
             Text(title).font(.system(size: 16, weight: .semibold))
-            Text(detail).font(.system(size: 13)).foregroundStyle(.secondary)
+            Text(detail).font(.system(size: 13)).foregroundStyle(Theme.quiet)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -337,7 +352,7 @@ private struct Footer: View {
                 hint("\u{2318}P", "Pin")
                 hint("\u{2318}\u{232B}", "Delete")
                 Spacer()
-                Text(Format.count(model.stats.itemCount, "item", "items")).foregroundStyle(.secondary)
+                Text(Format.count(model.stats.itemCount, "item", "items")).foregroundStyle(Theme.quiet)
             } else {
                 Text("\(model.picks.ids.count) picked").fontWeight(.semibold)
                 Button("Clear") { model.picks.clear() }.buttonStyle(.link)
@@ -358,7 +373,7 @@ private struct Footer: View {
     private func hint(_ keys: String, _ label: String) -> some View {
         HStack(spacing: 5) {
             KeyCap(label: keys)
-            Text(label).foregroundStyle(.secondary)
+            Text(label).foregroundStyle(Theme.quiet)
         }
     }
 }

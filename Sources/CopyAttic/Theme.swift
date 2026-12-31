@@ -12,6 +12,11 @@ enum Theme {
             : NSColor(red: 0.627, green: 0.333, blue: 0.0, alpha: 1)
     })
     static let ink = Color(red: 0.169, green: 0.122, blue: 0.227)
+    /// Less important text. The system's own greys take on the colours behind glass and can become unreadable.
+    static let quiet = Color.primary.opacity(0.74)
+    static let faint = Color.primary.opacity(0.55)
+    /// A thin wash over the glass, so text stays readable whatever is behind the window.
+    static let wash = Color(nsColor: .windowBackgroundColor).opacity(0.5)
 }
 
 @MainActor
@@ -44,7 +49,7 @@ enum Icons {
     }
 
     /// The menu bar icon: a gabled attic with two shelves of copies inside.
-    static func menuBar(isPaused: Bool = false, isTicked: Bool = false) -> NSImage {
+    static func menuBar(isPaused: Bool = false, tick: Double? = nil) -> NSImage {
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
             NSColor.black.set()
             let house = NSBezierPath()
@@ -60,10 +65,15 @@ enum Icons {
             house.lineJoinStyle = .round
             house.stroke()
             let inside = NSBezierPath()
-            if isTicked {
-                inside.move(to: NSPoint(x: 6.4, y: 7))
-                inside.line(to: NSPoint(x: 8.3, y: 5))
-                inside.line(to: NSPoint(x: 11.8, y: 9.4))
+            if let tick {
+                // Draws itself from left to right as `tick` goes from 0 to 1.
+                let (a, b, c) = (NSPoint(x: 6.4, y: 7), NSPoint(x: 8.3, y: 5), NSPoint(x: 11.8, y: 9.4))
+                func between(_ from: NSPoint, _ to: NSPoint, _ part: Double) -> NSPoint {
+                    NSPoint(x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part)
+                }
+                inside.move(to: a)
+                inside.line(to: between(a, b, min(tick / 0.35, 1)))
+                if tick > 0.35 { inside.line(to: between(b, c, (tick - 0.35) / 0.65)) }
             } else if isPaused {
                 inside.move(to: NSPoint(x: 7.4, y: 9))
                 inside.line(to: NSPoint(x: 7.4, y: 5))
@@ -95,7 +105,7 @@ struct KeyCap: View {
             .font(.system(size: 11, weight: .medium, design: .rounded))
             .padding(.horizontal, 5)
             .frame(minWidth: 18, minHeight: 18)
-            .background(.quaternary, in: .rect(cornerRadius: 5))
+            .background(Color.primary.opacity(0.11), in: .rect(cornerRadius: 5))
     }
 }
 
@@ -112,6 +122,19 @@ struct LampButtonStyle: ButtonStyle {
             .frame(height: height)
             .background(Theme.lamp.opacity(configuration.isPressed ? 0.75 : 1), in: .rect(cornerRadius: height / 4))
             .opacity(isEnabled ? 1 : 0.5)
+            .contentShape(.rect)
+    }
+}
+
+/// Every other button on the glass.
+struct GlassButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 13))
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+            .background(Color.primary.opacity(configuration.isPressed ? 0.24 : 0.13), in: .rect(cornerRadius: 7))
             .contentShape(.rect)
     }
 }

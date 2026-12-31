@@ -8,6 +8,9 @@ struct PreviewPane: View {
         VStack(spacing: 0) {
             if let item = model.selectedItem {
                 content(for: item).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .id(model.preview?.itemID)
+                    .transition(.opacity)
+                    .animation(Motion.isReduced ? nil : .easeOut(duration: 0.12), value: model.preview?.itemID)
                 Divider().padding(.horizontal, 16)
                 details(for: item)
                 actions(for: item)
@@ -33,7 +36,7 @@ struct PreviewPane: View {
                     Text(text).font(.system(size: 13)).lineSpacing(3).frame(maxWidth: .infinity, alignment: .leading)
                     if let shownOnly {
                         Text("Showing the first \(shownOnly.formatted()) of \(item.characterCount.formatted()) characters. Copying takes all of it.")
-                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                            .font(.system(size: 11)).foregroundStyle(Theme.quiet)
                     }
                 }
                 .padding(18)
@@ -52,7 +55,7 @@ struct PreviewPane: View {
                                 Text(file.name).font(.system(size: 13, weight: .medium)).lineLimit(2)
                                 Text(file.isMissing ? "Moved or deleted" : file.folder)
                                     .font(.system(size: 11)).lineLimit(1).truncationMode(.middle)
-                                    .foregroundStyle(file.isMissing ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                                    .foregroundStyle(file.isMissing ? AnyShapeStyle(.red) : AnyShapeStyle(Theme.quiet))
                             }
                         }
                     }
@@ -78,7 +81,7 @@ struct PreviewPane: View {
 
     private func row(_ label: String, _ value: String) -> some View {
         GridRow {
-            Text(label).foregroundStyle(.secondary)
+            Text(label).foregroundStyle(Theme.quiet)
             Text(value).lineLimit(1)
         }
     }
@@ -102,11 +105,13 @@ struct PreviewPane: View {
                 Button { model.use(item.id, plainText: true) } label: {
                     Label(item.kind == .image ? "Copy Words" : "Plain Text", systemImage: "textformat").frame(maxWidth: .infinity)
                 }
+                .buttonStyle(GlassButtonStyle())
             }
-            Button { model.togglePin(item.id) } label: { Image(systemName: item.isPinned ? "pin.slash" : "pin") }
+            Button { model.togglePin(item.id) } label: { Image(systemName: item.isPinned ? "pin.slash" : "pin").contentTransition(.symbolEffect(.replace)) }
                 .help(item.isPinned ? "Unpin" : "Pin, so it is never deleted by age").accessibilityLabel(item.isPinned ? "Unpin" : "Pin")
+                .buttonStyle(GlassButtonStyle())
             Button { model.delete(item.id) } label: { Image(systemName: "trash") }
-                .help("Delete").accessibilityLabel("Delete")
+                .help("Delete").accessibilityLabel("Delete").buttonStyle(GlassButtonStyle())
         }
         .controlSize(.large)
         .padding(.horizontal, 18).padding(.bottom, 14)

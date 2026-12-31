@@ -6,6 +6,7 @@
 	<key>CFBundleDisplayName</key><string>CopyAttic</string>
 	<key>CFBundleExecutable</key><string>CopyAttic</string>
 	<key>CFBundleIconFile</key><string>AppIcon</string>
+	<key>CFBundleIconName</key><string>AppIcon</string>
 	<key>CFBundleIdentifier</key><string>io.github.arjinjoshi.CopyAttic</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 	<key>CFBundleName</key><string>CopyAttic</string>

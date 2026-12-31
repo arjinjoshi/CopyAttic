@@ -64,6 +64,8 @@ final class AppModel {
     private(set) var oneByOne = PasteQueue()
     /// Goes up each time the panel opens, so the search field knows to take the cursor.
     private(set) var openCount = 0
+    /// The row showing a tick because it was just copied.
+    private(set) var copiedID: Int64?
     var picks = PasteQueue()
     var selection: Int64? { didSet { if selection != oldValue { loadPreview() } } }
     var query = "" { didSet { if query != oldValue { reload(after: .milliseconds(50), selectFirst: true) } } }
@@ -72,7 +74,7 @@ final class AppModel {
     /// The slim list under the menu bar icon, rather than the full window with a preview.
     private(set) var isCompact = false
 
-    @ObservationIgnored var closePanel: () -> Void = {}
+    @ObservationIgnored var closePanel: (_ atOnce: Bool) -> Void = { _ in }
     @ObservationIgnored var showCopied: () -> Void = {}
     @ObservationIgnored var openSettings: () -> Void = {}
     @ObservationIgnored var confirmDeleteAll: () -> Void = {}
@@ -123,7 +125,7 @@ final class AppModel {
                 if item.kind == .image, item.imageText == nil { imageQueue?.yield(item.id) }
                 refreshAccess()
                 showCopied()
-                reload()
+                reload(animated: true)
             } catch {
                 report(error)
             }
@@ -190,7 +192,7 @@ final class AppModel {
         reload(selectFirst: true)
     }
 
-    func reload(after delay: Duration = .zero, selectFirst: Bool = false) {
+    func reload(after delay: Duration = .zero, selectFirst: Bool = false, animated: Bool = false) {
         reloadTask?.cancel()
         reloadTask = Task {
             if delay > .zero { try? await Task.sleep(for: delay) }
@@ -201,7 +203,8 @@ final class AppModel {
                 let stats = try await store.stats()
                 guard !Task.isCancelled else { return }
                 hasMore = page.count > limit
-                setItems(Array(page.prefix(limit)))
+                let new = Array(page.prefix(limit))
+                if animated { Motion.run { setItems(new) } } else { setItems(new) }
                 self.stats = stats
                 if selectFirst || !items.contains(where: { $0.id == selection }) { selection = items.first?.id }
             } catch {
@@ -296,7 +299,7 @@ final class AppModel {
                 let isText = payload.kind == .text || payload.kind == .link
                 try PasteboardWriter.write([payload], plainTextOnly: plainText || (isText && preferences.alwaysPlainText), to: pasteboard)
                 try await store.touch(id)
-                finishCopy()
+                finishCopy(of: id)
             } catch {
                 report(error)
             }
@@ -311,23 +314,32 @@ final class AppModel {
                 var payloads: [ClipPayload] = []
                 for id in ids { if let payload = try await store.payload(for: id) { payloads.append(payload) } }
                 try PasteboardWriter.write(payloads, plainTextOnly: preferences.alwaysPlainText, to: pasteboard)
-                finishCopy()
+                finishCopy(of: nil)
             } catch {
                 report(error)
             }
         }
     }
 
-    private func finishCopy() {
+    private func finishCopy(of id: Int64?) {
         picks.clear()
         showCopied()
-        reload(selectFirst: true)
-        closePanel()
-        guard preferences.pastesOnClick, PasteService.isAllowed else { return }
+        if preferences.pastesOnClick, PasteService.isAllowed {
+            closePanel(true)
+            Task {
+                // Gives the user's app a moment to become the one receiving keys again.
+                try? await Task.sleep(for: .milliseconds(120))
+                PasteService.pressPaste()
+            }
+            return
+        }
+        // The copy is already done. The tick only stays long enough to be seen.
+        Motion.run(Motion.quick) { copiedID = id }
         Task {
-            // Gives the user's app a moment to become the one receiving keys again.
+            if id != nil, !Motion.isReduced { try? await Task.sleep(for: .milliseconds(260)) }
+            closePanel(false)
             try? await Task.sleep(for: .milliseconds(120))
-            PasteService.pressPaste()
+            copiedID = nil
         }
     }
 
@@ -345,7 +357,7 @@ final class AppModel {
                 try await load(first)
                 oneByOne = queue
                 picks.clear()
-                closePanel()
+                closePanel(true)
                 pasteWatcher = PasteService.onPaste { [weak self = self] in self?.didPasteOne() }
             } catch {
                 report(error)
@@ -397,7 +409,7 @@ final class AppModel {
                 if selection == id, let index {
                     selection = items.indices.contains(index + 1) ? items[index + 1].id : items.dropLast().last?.id
                 }
-                reload()
+                reload(animated: true)
                 show(Toast(message: "Deleted", offersUndo: true))
             } catch {
                 report(error)
@@ -430,7 +442,7 @@ final class AppModel {
         let store = store
         Task {
             do { try await work(store) } catch { report(error) }
-            reload()
+            reload(animated: true)
         }
     }
 

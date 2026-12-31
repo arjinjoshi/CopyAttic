@@ -1,0 +1,9 @@
+{
+  "fill": { "linear-gradient": ["srgb:0.26667,0.18431,0.38039,1.00000", "srgb:0.10588,0.06667,0.17255,1.00000"] },
+  "groups": [
+    { "name": "Roof", "layers": [{ "image-name": "roof.png", "name": "roof", "glass": true }], "shadow": { "kind": "neutral", "opacity": 0.4 }, "specular": true, "translucency": { "enabled": false, "value": 0.5 } },
+    { "name": "Front", "layers": [{ "image-name": "front-card.png", "name": "front-card", "glass": false }], "shadow": { "kind": "neutral", "opacity": 0.3 }, "translucency": { "enabled": false, "value": 0.5 } },
+    { "name": "Back", "layers": [{ "image-name": "back-cards.png", "name": "back-cards", "glass": false }, { "image-name": "glow.png", "name": "glow", "glass": false }], "shadow": { "kind": "none", "opacity": 0 }, "translucency": { "enabled": false, "value": 0.5 } }
+  ],
+  "supported-platforms": { "squares": ["macOS"] }
+}

@@ -31,6 +31,7 @@ Take a screenshot as you always do, with ⇧⌘3, ⇧⌘4 or ⇧⌘5. It shows u
 - The first time, click **Allow…** in the tab so CopyAttic may look in the folder where your Mac saves screenshots. Ones that go straight to the clipboard, like ⌃⇧⌘4, don't need this.
 - It appears once the small preview in the corner is gone, because that is when macOS saves the file. Swipe the preview to the right to skip the wait.
 - Only new screenshots are kept, taken while CopyAttic is running and not paused.
+- If you've switched off the date in screenshot names, CopyAttic can't see exactly when one was taken. It then leaves out new ones for an hour after a pause, or after an app on your list was in front, to be safe.
 - They are deleted after 7 days. In Settings › Screenshots you can choose 1, 7 or 15 days, 1 or 2 months, your own number, or never. **Clear Screenshots…** removes them all at once.
 - Your own files are never changed or deleted. Only CopyAttic's copy is.
 

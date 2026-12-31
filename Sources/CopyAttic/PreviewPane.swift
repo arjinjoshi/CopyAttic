@@ -97,7 +97,7 @@ struct PreviewPane: View {
             Button { model.use(item.id) } label: {
                 Label(model.preferences.pastesOnClick ? "Paste" : "Copy", systemImage: "doc.on.doc").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent).foregroundStyle(Theme.ink).tint(Theme.lamp)
+            .buttonStyle(LampButtonStyle())
             if item.kind != .image || item.imageText?.isEmpty == false {
                 Button { model.use(item.id, plainText: true) } label: {
                     Label(item.kind == .image ? "Copy Words" : "Plain Text", systemImage: "textformat").frame(maxWidth: .infinity)

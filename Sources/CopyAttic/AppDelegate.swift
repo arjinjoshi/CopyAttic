@@ -59,6 +59,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case "compact": statusItem.openList()
         case "close": panel.close()
         case "welcome": showWelcome()
+        case "light": NSApp.appearance = NSAppearance(named: .aqua)
+        case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
         case "delete-all": confirmDeleteAll()
         case "settings":
             showSettings()

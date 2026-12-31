@@ -32,7 +32,7 @@ struct WelcomeView: View {
             Text("Copies stay on this Mac and are deleted after \(preferences.retention.rawValue) days. You can change that in Settings.")
                 .font(.callout).foregroundStyle(.secondary).padding(.top, 22)
             Button { finish(opensAtLogin) } label: { Text("Start Keeping Copies").frame(width: 210) }
-                .buttonStyle(.borderedProminent).foregroundStyle(Theme.ink).tint(Theme.lamp).controlSize(.large)
+                .buttonStyle(LampButtonStyle(height: 34))
                 .keyboardShortcut(.defaultAction)
                 .padding(.top, 14).padding(.bottom, 28)
         }

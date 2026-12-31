@@ -1,4 +1,5 @@
 import AppKit
+import CopyAtticCore
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -25,6 +26,12 @@ enum Icons {
         let icon = NSWorkspace.shared.icon(forFile: url.path)
         apps[id] = icon
         return icon
+    }
+
+    /// The icon for a row. Several files are shown by the first one.
+    static func file(for item: ClipItem) -> NSImage {
+        let extra = " and \(item.fileCount - 1) more"
+        return file(named: item.title.hasSuffix(extra) ? String(item.title.dropLast(extra.count)) : item.title)
     }
 
     static func file(named name: String, at url: URL? = nil) -> NSImage {
@@ -89,5 +96,22 @@ struct KeyCap: View {
             .padding(.horizontal, 5)
             .frame(minWidth: 18, minHeight: 18)
             .background(.quaternary, in: .rect(cornerRadius: 5))
+    }
+}
+
+/// The one main action on a screen. The system's own prominent button ignores a dark label on a light tint.
+struct LampButtonStyle: ButtonStyle {
+    var height: CGFloat = 28
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: height > 24 ? 13 : 11.5, weight: .semibold))
+            .foregroundStyle(Theme.ink)
+            .padding(.horizontal, height > 24 ? 14 : 10)
+            .frame(height: height)
+            .background(Theme.lamp.opacity(configuration.isPressed ? 0.75 : 1), in: .rect(cornerRadius: height / 4))
+            .opacity(isEnabled ? 1 : 0.5)
+            .contentShape(.rect)
     }
 }

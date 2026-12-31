@@ -42,7 +42,7 @@ private struct SearchBar: View {
                 .focused($isFocused)
             if model.isPaused {
                 Button { model.resume() } label: { Label(model.isCompact ? "Resume" : "Paused. Resume", systemImage: "play.fill") }
-                    .buttonStyle(.borderedProminent).foregroundStyle(Theme.ink).tint(Theme.lamp).controlSize(.small)
+                    .buttonStyle(LampButtonStyle(height: 22))
             }
             MoreMenu(model: model)
         }
@@ -146,7 +146,7 @@ private struct ItemList: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2, pinnedViews: .sectionHeaders) {
+                LazyVStack(alignment: .leading, spacing: 2) {
                     ForEach(model.sections) { section in
                         Section {
                             ForEach(section.items) { item in
@@ -159,9 +159,9 @@ private struct ItemList: View {
                             Text(section.id)
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(.secondary)
-                                .padding(.horizontal, 10).padding(.vertical, 5)
+                                .padding(.horizontal, 10).padding(.top, 11).padding(.bottom, 4)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(.bar)
+                                .accessibilityAddTraits(.isHeader)
                         }
                     }
                 }
@@ -280,7 +280,7 @@ private struct Leading: View {
                     .frame(width: 34, height: 34).clipShape(.rect(cornerRadius: 7))
                     .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(.primary.opacity(0.12)) }
             } else if item.kind == .file {
-                Image(nsImage: Icons.file(named: item.title)).resizable().frame(width: 32, height: 32)
+                Image(nsImage: Icons.file(for: item)).resizable().frame(width: 32, height: 32)
             } else if let color = TextTools.hexColor(in: item.title) {
                 RoundedRectangle(cornerRadius: 7)
                     .fill(Color(red: color.red, green: color.green, blue: color.blue, opacity: color.alpha))
@@ -344,7 +344,7 @@ private struct Footer: View {
                 Spacer()
                 Button("Paste One by One") { model.startOneByOne() }
                     .help("Each \u{2318}V pastes the next item, in the order you picked them")
-                Button("Copy Together") { model.usePicksTogether() }.buttonStyle(.borderedProminent).foregroundStyle(Theme.ink).tint(Theme.lamp)
+                Button("Copy Together") { model.usePicksTogether() }.buttonStyle(LampButtonStyle(height: 22))
                     .help("Joins them into one copy, in the order you picked them")
             }
         }

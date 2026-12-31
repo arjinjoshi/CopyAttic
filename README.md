@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/images/icon.png" width="128" alt="CopyAttic icon: a small attic with a stack of cards"></p>
 <h1 align="center">CopyAttic</h1>
-<p align="center">Everything you copy on your Mac, kept in one place.<br>Free, open source, 4.5 MB, and it never goes online.</p>
+<p align="center">Everything you copy on your Mac, kept in one place.<br>Free, open source, under 5 MB, and it never goes online.</p>
 <p align="center"><a href="https://github.com/arjinjoshi/CopyAttic/releases/latest"><b>Download for Mac</b></a> · macOS 14 or later · Apple silicon and Intel</p>
 
 ![The CopyAttic window with a list of copies on the left and a preview on the right](docs/images/history.jpg)

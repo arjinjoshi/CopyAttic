@@ -80,6 +80,7 @@ final class AppModel {
     @ObservationIgnored var confirmDeleteAll: () -> Void = {}
     @ObservationIgnored private var reloadTask: Task<Void, Never>?
     @ObservationIgnored private var previewTask: Task<Void, Never>?
+    @ObservationIgnored private var restTask: Task<Void, Never>?
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     @ObservationIgnored private var resumeTask: Task<Void, Never>?
     @ObservationIgnored private var lastDeleted: DeletedClip?
@@ -143,7 +144,7 @@ final class AppModel {
                 guard let image = try? await store.payload(for: id)?.image else { continue }
                 let words = autoreleasepool { ImageTools.recognizeText(in: image) }
                 try? await store.setImageText(words, for: id)
-                await self?.reload()
+                    await self?.reload()
             }
         }
     }
@@ -182,7 +183,19 @@ final class AppModel {
 
     // MARK: Showing
 
+    /// Large previews are let go once the panel has been closed for a moment.
+    func panelDidClose() {
+        restTask?.cancel()
+        restTask = Task {
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            previewTask?.cancel()
+            preview = nil
+        }
+    }
+
     func panelWillOpen(compact: Bool) {
+        restTask?.cancel()
         isCompact = compact
         openCount += 1
         query = ""

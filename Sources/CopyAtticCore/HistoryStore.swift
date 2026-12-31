@@ -23,10 +23,14 @@ public actor HistoryStore {
             recoveredFrom = try Self.moveAside(fileURL)
             database = try Self.open(fileURL)
         }
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
     }
 
     private static func open(_ url: URL) throws -> Database {
+        // SQLite gives its side files the same permissions as the main file, so that has to be private first.
+        if !FileManager.default.fileExists(atPath: url.path) {
+            FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
+        }
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
         let database = try Database(url: url)
         try database.execute("""
             PRAGMA journal_mode = WAL;

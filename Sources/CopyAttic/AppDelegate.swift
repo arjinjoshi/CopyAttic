@@ -183,12 +183,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.informativeText = "This removes \(Format.count(model.stats.itemCount, "item", "items")) from this Mac. You can\u{2019}t undo it."
         let deleteAll = alert.addButton(withTitle: "Delete Everything")
         deleteAll.hasDestructiveAction = true
-        if pinned > 0 { alert.addButton(withTitle: "Keep \(Format.count(pinned, "Pinned Item", "Pinned Items"))") }
+        // Return must not delete everything by accident.
+        deleteAll.keyEquivalent = ""
+        let offersKeep = pinned > 0 && pinned < model.stats.itemCount
+        if offersKeep { alert.addButton(withTitle: "Keep \(Format.count(pinned, "Pinned Item", "Pinned Items"))") }
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
         NSApp.activate()
         switch alert.runModal() {
         case .alertFirstButtonReturn: model.deleteAll(keepPinned: false)
-        case .alertSecondButtonReturn where pinned > 0: model.deleteAll(keepPinned: true)
+        case .alertSecondButtonReturn where offersKeep: model.deleteAll(keepPinned: true)
         default: break
         }
     }

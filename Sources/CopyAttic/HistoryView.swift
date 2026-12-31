@@ -347,7 +347,10 @@ private struct Footer: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            if model.picks.isEmpty {
+            if model.items.isEmpty {
+                Spacer()
+                Text(Format.count(model.stats.itemCount, "item", "items")).foregroundStyle(Theme.quiet)
+            } else if model.picks.isEmpty {
                 hint("\u{21A9}", model.preferences.pastesOnClick ? "Paste" : "Copy")
                 if !model.isCompact {
                     hint("\u{2325}\u{21A9}", "Plain text")

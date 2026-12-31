@@ -56,11 +56,17 @@ public final class ClipboardMonitor: @unchecked Sendable {
     private let interval: Double
     /// macOS can report an app switch slightly late.
     private let margin = 0.3
+    /// Apps can add the parts of one copy one after another: the text, then its styles, then a "private" mark.
+    /// Waiting this long before reading gives them time to finish.
+    private let settling = 0.06
+    /// Some apps empty the clipboard first and add the copy only when it is ready. After this long it counts as empty.
+    private let emptyLimit = 5.0
+    private var emptySince: (count: Int, date: Date)?
     private let frontmost: @MainActor @Sendable () -> SourceApp?
     private let onEvent: @Sendable (Event) -> Void
 
     /// - Parameter frontmost: The app in front right now, asked for only when something was copied.
-    public init(pasteboard: NSPasteboard, interval: Double = 0.4, frontmost: @escaping @MainActor @Sendable () -> SourceApp?,
+    public init(pasteboard: NSPasteboard, interval: Double = 0.2, frontmost: @escaping @MainActor @Sendable () -> SourceApp?,
                 onEvent: @escaping @Sendable (Event) -> Void) {
         self.pasteboard = pasteboard
         self.interval = interval
@@ -106,7 +112,10 @@ public final class ClipboardMonitor: @unchecked Sendable {
 
         // Ruled out before reading, so an excluded app's copy never even enters memory.
         guard let source = allowedSource(since: since) else { return finish(count, started) }
+        Thread.sleep(forTimeInterval: settling)
         let outcome = autoreleasepool { PasteboardReader.read(pasteboard, expecting: count) }
+        // Not finishing means the next check looks at the same copy again.
+        if case .empty = outcome, isWaiting(for: count, now: started) { return }
         // Replaced during the read. Leaving `lastCount` alone makes the next check judge the new copy afresh.
         if case .changed = outcome { return }
         finish(count, started)
@@ -123,9 +132,15 @@ public final class ClipboardMonitor: @unchecked Sendable {
         }
     }
 
+    private func isWaiting(for count: Int, now: Date) -> Bool {
+        if emptySince?.count != count { emptySince = (count, now) }
+        return now.timeIntervalSince(emptySince?.date ?? now) < emptyLimit
+    }
+
     private func finish(_ count: Int, _ date: Date) {
         lastCount = count
         lastCheck = date
+        emptySince = nil
     }
 
     /// The app to credit, or nil if copies must not be kept right now. Copies made while paused are passed over for good.

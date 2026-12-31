@@ -50,6 +50,31 @@ import Testing
         withExtendedLifetime(monitor) {}
     }
 
+    /// Many apps empty the clipboard first and only add the copy once it is ready.
+    @Test func slowCopiesAreNotLost() async {
+        let monitor = await monitor()
+        board.clearContents()
+        try? await Task.sleep(for: .milliseconds(400))
+        board.setString("worth the wait", forType: .string)
+        await settle()
+        await settle()
+        #expect(recorder.all == ["worth the wait from Notes"])
+        withExtendedLifetime(monitor) {}
+    }
+
+    @Test func privateMarkAddedJustAfterTheTextStillCounts() async {
+        let monitor = await monitor()
+        for number in 1...12 {
+            copy("secret \(number)")
+            try? await Task.sleep(for: .milliseconds(15))
+            board.setString("", forType: .init("org.nspasteboard.ConcealedType"))
+            // Uneven on purpose, so the copies land at different points between two checks.
+            try? await Task.sleep(for: .milliseconds(170 + number * 7))
+        }
+        #expect(recorder.all == Array(repeating: "skipped markedPrivate", count: 12))
+        withExtendedLifetime(monitor) {}
+    }
+
     @Test func pausedCopiesAreNeverPickedUpLater() async {
         let monitor = await monitor()
         monitor.setPaused(true)

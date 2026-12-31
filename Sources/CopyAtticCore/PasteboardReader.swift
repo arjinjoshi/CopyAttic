@@ -45,13 +45,19 @@ public enum PasteboardReader {
     static func read(_ pasteboard: NSPasteboard, expecting count: Int, betweenSteps: () -> Void) -> ReadOutcome {
         guard pasteboard.changeCount == count else { return .changed }
         let outcome = readOnce(pasteboard, betweenSteps)
-        return pasteboard.changeCount == count ? outcome : .changed
+        guard pasteboard.changeCount == count else { return .changed }
+        // Adding a mark does not change the count, so it is looked for again now that the read is done.
+        return isMarkedPrivate(pasteboard) ? .skipped(.markedPrivate) : outcome
+    }
+
+    private static func isMarkedPrivate(_ pasteboard: NSPasteboard) -> Bool {
+        pasteboard.types?.contains { privateTypes.contains($0.rawValue) } ?? false
     }
 
     private static func readOnce(_ pasteboard: NSPasteboard, _ betweenSteps: () -> Void) -> ReadOutcome {
         guard let types = pasteboard.types, !types.isEmpty else { return .empty }
         if types.contains(.copyAtticOwn) { return .skipped(.ownCopy) }
-        if types.contains(where: { privateTypes.contains($0.rawValue) }) { return .skipped(.markedPrivate) }
+        if isMarkedPrivate(pasteboard) { return .skipped(.markedPrivate) }
         betweenSteps()
 
         if types.contains(.fileURL), let outcome = readFiles(pasteboard) { return outcome }

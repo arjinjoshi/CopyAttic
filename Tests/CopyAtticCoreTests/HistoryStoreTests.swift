@@ -196,9 +196,12 @@ let start = Date(timeIntervalSince1970: 1_800_000_000)
         #expect(try await store.imagesWithoutText().isEmpty)
     }
 
-    @Test func onlyTheOwnerCanReadTheFile() throws {
-        let attributes = try FileManager.default.attributesOfItem(atPath: directory.appending(path: "History.sqlite").path)
-        #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+    @Test func onlyTheOwnerCanReadTheFiles() async throws {
+        _ = try await store.add(text("private"))
+        for name in ["History.sqlite", "History.sqlite-wal", "History.sqlite-shm"] {
+            let attributes = try FileManager.default.attributesOfItem(atPath: directory.appending(path: name).path)
+            #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600, "\(name)")
+        }
     }
 
     @Test func tenThousandItemsStayFast() async throws {

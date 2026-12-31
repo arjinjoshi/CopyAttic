@@ -105,6 +105,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
         closedAt = Date()
+        model.panelDidClose()
         if atOnce || Motion.isReduced { return panel.orderOut(nil) }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.1

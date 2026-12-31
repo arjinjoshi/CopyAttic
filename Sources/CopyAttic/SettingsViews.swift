@@ -56,35 +56,12 @@ struct GeneralSettings: View {
 struct HistorySettings: View {
     @Bindable var model: AppModel
     @Bindable var preferences: Preferences
-    @State private var choice = 30
-    @State private var customDays = 30
-    @State private var isCustom = false
-    @State private var pending: Retention?
-    @State private var pendingCount = 0
-
-    private static let custom = -1
 
     var body: some View {
         Form {
             Section {
-                Picker("Delete copies automatically", selection: $choice) {
-                    ForEach(Retention.presets, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
-                    Text("After a number of days").tag(Self.custom)
-                }
-                .onChange(of: choice) { _, new in
-                    isCustom = new == Self.custom
-                    propose(isCustom ? .days(customDays) : Retention(rawValue: new))
-                }
-                if isCustom {
-                    LabeledContent("Days to keep") {
-                        HStack {
-                            TextField("", value: $customDays, format: .number).frame(width: 60).multilineTextAlignment(.trailing)
-                                .onSubmit { propose(.days(customDays)) }
-                            Stepper("", value: $customDays, in: 1...3_650).labelsHidden()
-                                .onChange(of: customDays) { propose(.days(customDays)) }
-                        }
-                    }
-                }
+                RetentionPicker(title: "Delete copies automatically", shelf: .copies, presets: Retention.presets,
+                                model: model, retention: $preferences.retention)
                 Text("Pinned items are always kept.").font(.callout).foregroundStyle(.secondary)
             }
             Section {
@@ -99,34 +76,116 @@ struct HistorySettings: View {
         }
         .formStyle(.grouped)
         .frame(width: 520, height: 330)
+        .onAppear { model.reload() }
+    }
+}
+
+struct ScreenshotSettings: View {
+    @Bindable var model: AppModel
+    @Bindable var preferences: Preferences
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle(isOn: Binding(get: { preferences.savesScreenshots }, set: { model.setSavesScreenshots($0) })) {
+                    Text("Save screenshots")
+                    Text("New ones get their own tab in CopyAttic, ready to copy and paste.")
+                }
+                switch model.screenshots {
+                case .off: EmptyView()
+                case .on(let folder):
+                    LabeledContent("Folder") { Label(folder, systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
+                case .needsFolder(let folder):
+                    HStack {
+                        Label("Your Mac saves them in \u{201C}\(folder)\u{201D}. CopyAttic needs your OK to look there.", systemImage: "hand.raised")
+                            .font(.callout).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Allow\u{2026}") { model.chooseScreenshotFolder() }
+                    }
+                }
+            }
+            Section {
+                RetentionPicker(title: "Delete screenshots automatically", shelf: .screenshots, presets: Retention.screenshotPresets,
+                                model: model, retention: $preferences.screenshotRetention)
+                Text("Pinned screenshots are always kept. Only CopyAttic\u{2019}s own copy is deleted, never the file in your folder.")
+                    .font(.callout).foregroundStyle(.secondary)
+                LabeledContent("Saved now") {
+                    HStack(spacing: 12) {
+                        Text(Format.count(model.stats.screenshotCount, "screenshot", "screenshots"))
+                        Button("Clear Screenshots\u{2026}", role: .destructive) { model.confirmClearScreenshots() }
+                            .disabled(model.stats.screenshotCount == 0)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 520, height: 330)
         .onAppear {
-            readBack()
+            model.refreshScreenshots()
             model.reload()
         }
-        .confirmationDialog("Delete \(Format.count(pendingCount, "copy", "copies")) now?",
+    }
+}
+
+/// How long one part of the history is kept: a few common choices, or any number of days.
+private struct RetentionPicker: View {
+    let title: String
+    let shelf: ClipShelf
+    let presets: [Retention]
+    let model: AppModel
+    @Binding var retention: Retention
+    @State private var choice = 0
+    @State private var customDays = 30
+    @State private var isCustom = false
+    @State private var pending: Retention?
+    @State private var pendingCount = 0
+
+    private static let custom = -1
+
+    var body: some View {
+        Picker(title, selection: $choice) {
+            ForEach(presets, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
+            Text("After a number of days").tag(Self.custom)
+        }
+        .onChange(of: choice) { _, new in
+            isCustom = new == Self.custom
+            propose(isCustom ? .days(customDays) : Retention(rawValue: new))
+        }
+        .onAppear { readBack() }
+        .confirmationDialog("Delete \(shelf == .copies ? Format.count(pendingCount, "copy", "copies") : Format.count(pendingCount, "screenshot", "screenshots")) now?",
                             isPresented: Binding(get: { pending != nil }, set: { if !$0 { cancel() } }), presenting: pending) { retention in
             Button("Delete and Change", role: .destructive) { apply(retention) }
             Button("Cancel", role: .cancel) { cancel() }
         } message: { _ in
-            Text("They\u{2019}re older than the limit you chose. Pinned items stay.")
+            Text("Everything older than the limit you chose goes. Pinned items stay.")
         }
-    }
-
-    /// A shorter limit deletes older copies at once, so it asks first.
-    private func propose(_ retention: Retention) {
-        guard retention != preferences.retention else { return }
-        Task {
-            let count = (try? await model.store.countExpired(retention)) ?? 0
-            if count == 0 { apply(retention) } else {
-                pendingCount = count
-                pending = retention
+        if isCustom {
+            LabeledContent("Days to keep") {
+                HStack {
+                    TextField("", value: $customDays, format: .number).frame(width: 60).multilineTextAlignment(.trailing)
+                        .onSubmit { propose(.days(customDays)) }
+                    Stepper("", value: $customDays, in: 1...3_650).labelsHidden()
+                        .onChange(of: customDays) { propose(.days(customDays)) }
+                }
             }
         }
     }
 
-    private func apply(_ retention: Retention) {
+    /// A shorter limit deletes older copies at once, so it asks first.
+    private func propose(_ new: Retention) {
+        guard new != retention else { return }
+        Task {
+            let count = (try? await model.store.countExpired(new, of: shelf)) ?? 0
+            if count == 0 { apply(new) } else {
+                pendingCount = count
+                pending = new
+            }
+        }
+    }
+
+    private func apply(_ new: Retention) {
         pending = nil
-        preferences.retention = retention
+        retention = new
         Task { await model.pruneNow() }
     }
 
@@ -137,8 +196,8 @@ struct HistorySettings: View {
     }
 
     private func readBack() {
-        let days = preferences.retention.rawValue
-        isCustom = !Retention.presets.contains(preferences.retention)
+        let days = retention.rawValue
+        isCustom = !presets.contains(retention)
         customDays = days == 0 ? 30 : days
         choice = isCustom ? Self.custom : days
     }

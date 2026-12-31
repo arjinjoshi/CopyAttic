@@ -9,7 +9,7 @@ public actor HistoryStore {
 
     private static let columns = """
         items.id, kind, title, image_text, source_id, source_name, created, copied, copies, pinned, \
-        bytes, width, height, chars, rich, files, thumb
+        bytes, width, height, chars, rich, files, thumb, screenshot
         """
 
     public init(directory: URL) throws {
@@ -57,6 +57,12 @@ public actor HistoryStore {
                 body TEXT NOT NULL, image_text TEXT NOT NULL DEFAULT '');
             PRAGMA user_version = 1;
             """)
+        // Added in 1.1.0. Looked up rather than taken from the version number, because 1.0.0 sets that back to 1.
+        var columns: Set<String> = []
+        try database.query("SELECT name FROM pragma_table_info('items')") { if let name = $0.text(0) { columns.insert(name) } }
+        if !columns.contains("screenshot") {
+            try database.execute("ALTER TABLE items ADD COLUMN screenshot INTEGER NOT NULL DEFAULT 0")
+        }
         return database
     }
 
@@ -88,20 +94,22 @@ public actor HistoryStore {
             try database.query("SELECT id FROM items WHERE fingerprint = ?", [.text(fingerprint)]) { existing = $0.int(0) }
             if let existing {
                 try database.run("""
-                    UPDATE items SET copied = ?, copies = copies + 1, source_id = ?, source_name = ?, rich = ?, bytes = ?
+                    UPDATE items SET copied = ?, copies = copies + 1, source_id = ?, source_name = ?, rich = ?, bytes = ?,
+                        screenshot = max(screenshot, ?)
                     WHERE id = ?
                     """, [.real(now.timeIntervalSince1970), SQLValue(draft.sourceID), SQLValue(draft.sourceName),
-                          SQLValue(draft.payload.isRich), SQLValue(draft.payload.byteCount), .int(existing)])
+                          SQLValue(draft.payload.isRich), SQLValue(draft.payload.byteCount), SQLValue(draft.isScreenshot), .int(existing)])
                 // The same files have the same paths, and the saved ones may already have bookmarks.
                 if draft.payload.kind != .file { try savePayload(draft.payload, for: existing) }
                 return existing
             }
             let item = ClipItem(
-                id: 0, kind: draft.payload.kind, title: TextTools.title(for: draft.payload), thumbnail: draft.thumbnail,
+                id: 0, kind: draft.payload.kind, title: TextTools.title(for: draft.payload, isScreenshot: draft.isScreenshot),
+                thumbnail: draft.thumbnail,
                 sourceID: draft.sourceID, sourceName: draft.sourceName, createdAt: now, copiedAt: now, copyCount: 1,
                 isPinned: false, byteCount: draft.payload.byteCount, width: draft.width, height: draft.height,
                 characterCount: draft.payload.text?.count ?? 0, isRich: draft.payload.isRich,
-                fileCount: draft.payload.files.count)
+                fileCount: draft.payload.files.count, isScreenshot: draft.isScreenshot)
             return try insert(item, draft.payload, id: nil)
         }
         return try item(id)!
@@ -110,18 +118,18 @@ public actor HistoryStore {
     private func insert(_ item: ClipItem, _ payload: ClipPayload, id: Int64?) throws -> Int64 {
         try database.run("""
             INSERT INTO items (id, fingerprint, kind, title, image_text, source_id, source_name, created, copied, copies,
-                pinned, bytes, width, height, chars, rich, files, thumb)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                pinned, bytes, width, height, chars, rich, files, thumb, screenshot)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, [id.map(SQLValue.int) ?? .null, .text(payload.fingerprint), .text(item.kind.rawValue), .text(item.title),
                   SQLValue(item.imageText), SQLValue(item.sourceID), SQLValue(item.sourceName),
                   .real(item.createdAt.timeIntervalSince1970), .real(item.copiedAt.timeIntervalSince1970),
                   SQLValue(item.copyCount), SQLValue(item.isPinned), SQLValue(item.byteCount), SQLValue(item.width),
                   SQLValue(item.height), SQLValue(item.characterCount), SQLValue(item.isRich), SQLValue(item.fileCount),
-                  SQLValue(item.thumbnail)])
+                  SQLValue(item.thumbnail), SQLValue(item.isScreenshot)])
         let newID = database.lastInsertID
         try savePayload(payload, for: newID)
         try database.run("INSERT INTO search (item_id, body, image_text) VALUES (?, ?, ?)", [
-            .int(newID), .text(TextTools.searchBody(for: payload, sourceName: item.sourceName)),
+            .int(newID), .text(TextTools.searchBody(for: payload, sourceName: item.sourceName, isScreenshot: item.isScreenshot)),
             .text(TextTools.fold(item.imageText ?? "")),
         ])
         return newID
@@ -141,14 +149,16 @@ public actor HistoryStore {
     public func page(query: String = "", filter: ClipFilter = .all, limit: Int = 100, offset: Int = 0) throws -> [ClipItem] {
         var conditions: [String] = []
         var values: [SQLValue] = []
+        let words = TextTools.fold(query).split(whereSeparator: \.isWhitespace).prefix(8)
         switch filter {
-        case .all: break
+        // A search without a tab chosen looks through everything, screenshots too.
+        case .all: if words.isEmpty { conditions.append("screenshot = 0") }
+        case .screenshot: conditions.append("screenshot = 1")
         case .pinned: conditions.append("pinned = 1")
         case .text, .link, .image, .file:
-            conditions.append("kind = ?")
+            conditions.append("kind = ? AND screenshot = 0")
             values.append(.text(filter.rawValue))
         }
-        let words = TextTools.fold(query).split(whereSeparator: \.isWhitespace).prefix(8)
         for word in words {
             conditions.append("(instr(search.body, ?) > 0 OR instr(search.image_text, ?) > 0)")
             values += [.text(String(word)), .text(String(word))]
@@ -183,9 +193,11 @@ public actor HistoryStore {
 
     public func stats() throws -> HistoryStats {
         var stats = HistoryStats()
-        try database.query("SELECT count(*), coalesce(sum(pinned), 0) FROM items") {
+        try database.query("SELECT count(*), coalesce(sum(pinned), 0), coalesce(sum(screenshot), 0), coalesce(sum(pinned * screenshot), 0) FROM items") {
             stats.itemCount = Int($0.int(0))
             stats.pinnedCount = Int($0.int(1))
+            stats.screenshotCount = Int($0.int(2))
+            stats.pinnedScreenshotCount = Int($0.int(3))
         }
         for path in [fileURL.path, fileURL.path + "-wal"] + (try damagedFiles().map(\.path)) {
             let attributes = try? FileManager.default.attributesOfItem(atPath: path)
@@ -200,7 +212,7 @@ public actor HistoryStore {
                  createdAt: Date(timeIntervalSince1970: row.real(6)), copiedAt: Date(timeIntervalSince1970: row.real(7)),
                  copyCount: Int(row.int(8)), isPinned: row.int(9) != 0, byteCount: Int(row.int(10)), width: Int(row.int(11)),
                  height: Int(row.int(12)), characterCount: Int(row.int(13)), isRich: row.int(14) != 0,
-                 fileCount: Int(row.int(15)))
+                 fileCount: Int(row.int(15)), isScreenshot: row.int(17) != 0)
     }
 
     // MARK: Changing
@@ -244,6 +256,13 @@ public actor HistoryStore {
         }
     }
 
+    /// Clears one part of the history. A damaged one that was set aside is left alone, because its parts can't be told apart.
+    public func deleteAll(_ shelf: ClipShelf, keepPinned: Bool) throws {
+        try database.run("DELETE FROM items WHERE screenshot = ? AND pinned <= ?", [SQLValue(shelf == .screenshots), SQLValue(!keepPinned)])
+        try shrinkIfWorthwhile()
+        try clearJournal()
+    }
+
     public func deleteAll(keepPinned: Bool) throws {
         try database.run(keepPinned ? "DELETE FROM items WHERE pinned = 0" : "DELETE FROM items")
         try database.execute("VACUUM")
@@ -252,10 +271,11 @@ public actor HistoryStore {
     }
 
     /// How many items a change of setting would delete right away.
-    public func countExpired(_ retention: Retention, now: Date = Date()) throws -> Int {
+    public func countExpired(_ retention: Retention, of shelf: ClipShelf, now: Date = Date()) throws -> Int {
         guard let cutoff = retention.cutoff(from: now) else { return 0 }
         var count = 0
-        try database.query("SELECT count(*) FROM items WHERE pinned = 0 AND copied < ?", [.real(cutoff.timeIntervalSince1970)]) {
+        try database.query("SELECT count(*) FROM items WHERE pinned = 0 AND copied < ? AND screenshot = ?",
+                           [.real(cutoff.timeIntervalSince1970), SQLValue(shelf == .screenshots)]) {
             count = Int($0.int(0))
         }
         return count
@@ -271,20 +291,32 @@ public actor HistoryStore {
 
     /// Removes unpinned items that are older than the limit and reports how many went.
     @discardableResult
-    public func prune(_ retention: Retention, now: Date = Date()) throws -> Int {
+    public func prune(_ retention: Retention, of shelf: ClipShelf, now: Date = Date()) throws -> Int {
         guard let cutoff = retention.cutoff(from: now) else { return 0 }
-        try database.run("DELETE FROM items WHERE pinned = 0 AND copied < ?", [.real(cutoff.timeIntervalSince1970)])
+        try database.run("DELETE FROM items WHERE pinned = 0 AND copied < ? AND screenshot = ?",
+                         [.real(cutoff.timeIntervalSince1970), SQLValue(shelf == .screenshots)])
         let removed = database.changes
         if removed > 0 {
-            try database.execute("VACUUM")
+            try shrinkIfWorthwhile()
             try clearJournal()
         }
+        // A damaged history can't be sorted into copies and screenshots, so it follows the limit for copies.
+        guard shelf == .copies else { return removed }
         for file in try damagedFiles() {
             // The name carries the moment it was set aside.
             let stamp = Double(file.deletingPathExtension().lastPathComponent.split(separator: "-").last ?? "") ?? 0
             if stamp < cutoff.timeIntervalSince1970 { try FileManager.default.removeItem(at: file) }
         }
         return removed
+    }
+
+    /// Rewrites the file without its empty space. With a lot of screenshots that takes seconds, so it only happens when
+    /// a quarter of the file is empty. Until then the space is used again. Deleted data is overwritten either way.
+    private func shrinkIfWorthwhile() throws {
+        var pages: Int64 = 0, empty: Int64 = 0
+        try database.query("PRAGMA page_count") { pages = $0.int(0) }
+        try database.query("PRAGMA freelist_count") { empty = $0.int(0) }
+        if empty * 4 >= pages { try database.execute("VACUUM") }
     }
 
     /// SQLite's journal still holds old pages after a delete. Emptying it makes the delete real.

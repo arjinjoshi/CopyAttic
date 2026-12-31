@@ -56,13 +56,13 @@ let start = Date(timeIntervalSince1970: 1_800_000_000)
         try await store.setPinned(pinned.id, true)
         try await store.add(text("old"), now: old)
         try await store.add(text("still fresh"), now: now - Double(days) * 86_400 + 60)
-        #expect(try await store.prune(.days(days), now: now) == 1)
+        #expect(try await store.prune(.days(days), of: .copies, now: now) == 1)
         #expect(try await store.page().map(\.title) == ["still fresh", "old pinned"])
     }
 
     @Test func neverKeepsEverything() async throws {
         try await store.add(text("ancient"), now: Date(timeIntervalSince1970: 0))
-        #expect(try await store.prune(.never, now: start) == 0)
+        #expect(try await store.prune(.never, of: .copies, now: start) == 0)
         #expect(try await store.stats().itemCount == 1)
     }
 
@@ -190,18 +190,18 @@ let start = Date(timeIntervalSince1970: 1_800_000_000)
 
         let (second, secondFile) = try damaged()
         #expect(try await second.stats().bytesOnDisk > 8_192)
-        try await second.prune(.days(30), now: Date() + 29 * 86_400)
+        try await second.prune(.days(30), of: .copies, now: Date() + 29 * 86_400)
         #expect(FileManager.default.fileExists(atPath: secondFile.path))
-        try await second.prune(.days(30), now: Date() + 31 * 86_400)
+        try await second.prune(.days(30), of: .copies, now: Date() + 31 * 86_400)
         #expect(!FileManager.default.fileExists(atPath: secondFile.path))
     }
 
     @Test func expiredCountMatchesWhatPruneRemoves() async throws {
         for day in 0..<10 { try await store.add(text("day \(day)"), now: start - Double(day) * 86_400 - 1) }
-        let expected = try await store.countExpired(.days(7), now: start)
+        let expected = try await store.countExpired(.days(7), of: .copies, now: start)
         #expect(expected == 3)
-        #expect(try await store.prune(.days(7), now: start) == expected)
-        #expect(try await store.countExpired(.never, now: start) == 0)
+        #expect(try await store.prune(.days(7), of: .copies, now: start) == expected)
+        #expect(try await store.countExpired(.never, of: .copies, now: start) == 0)
     }
 
     @Test func unreadImagesAreFoundAgain() async throws {

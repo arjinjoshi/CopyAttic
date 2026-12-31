@@ -12,6 +12,8 @@ public struct Retention: Equatable, Sendable, RawRepresentable {
     public static let never = Retention(rawValue: 0)
     public static let standard = Retention(rawValue: 30)
     public static let presets = [1, 7, 30, 90, 0].map(Retention.init)
+    public static let screenshotStandard = Retention(rawValue: 7)
+    public static let screenshotPresets = [1, 7, 15, 30, 60, 0].map(Retention.init)
 
     public static func days(_ count: Int) -> Retention { Retention(rawValue: max(count, 1)) }
 
@@ -19,6 +21,9 @@ public struct Retention: Equatable, Sendable, RawRepresentable {
         switch rawValue {
         case 0: "Never"
         case 1: "After 1 day"
+        case 30: "After 1 month"
+        case 60: "After 2 months"
+        case 90: "After 3 months"
         default: "After \(rawValue) days"
         }
     }

@@ -12,6 +12,9 @@ enum Demo {
     /// Keeps the panel up while a test drives it from the background.
     static let staysOpen = CommandLine.arguments.contains("--stay-open")
 
+    /// For filming while someone works in another app: the list never takes the keyboard. Scenes that type need it: --hands-off.
+    static let isHandsOff = CommandLine.arguments.contains("--hands-off")
+
     /// Lets a script open each window: scripts/demo-say.sh full
     static func listen(_ action: @escaping @MainActor (String) -> Void) {
         DistributedNotificationCenter.default().addObserver(forName: .init("CopyAttic.demo"), object: nil, queue: .main) { note in
@@ -19,6 +22,16 @@ enum Demo {
             MainActor.assumeIsolated { action(command) }
         }
     }
+
+    /// Stands in for the folder where macOS saves screenshots: --screenshots <folder>.
+    static let screenshotFolder: URL? = {
+        let arguments = CommandLine.arguments
+        guard let index = arguments.firstIndex(of: "--screenshots"), arguments.count > index + 1 else { return nil }
+        return URL(filePath: arguments[index + 1])
+    }()
+
+    /// For filming: as if the screenshots folder had been allowed. Nothing is watched: --folder-allowed.
+    static let pretendsFolder = CommandLine.arguments.contains("--folder-allowed")
 
     /// Shows how the app looks on a macOS that asks before letting it read: --access ask, denied or new.
     static let pretendAccess: ClipboardAccess? = {
@@ -84,6 +97,7 @@ enum Demo {
         await add("The best time to plant a tree was twenty years ago. The second best time is now.", notes, 600, rich: true)
         await add("Your order number is EX-20418", mail, 200)
         await add("See you at the station at 6!", messages, 40)
+        for shot in DemoShots.older.reversed() { _ = try? await store.add(DemoShots.draft(shot), now: Date() - shot.ago) }
     }
 
     private static func demoFile(_ name: String) -> URL {

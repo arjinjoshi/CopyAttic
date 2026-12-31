@@ -28,6 +28,17 @@ struct SourceHistory: Sendable {
         left.filter { $0.at >= date }.map(\.app) + [current]
     }
 
+    /// Every app that was in front at some point between two moments, in order.
+    func apps(inFrontFrom start: Date, to end: Date) -> [SourceApp] {
+        var cameForward = Date.distantPast
+        var found: [SourceApp] = []
+        for (app, at) in left + [(current, .distantFuture)] {
+            if at >= start, cameForward <= end { found.append(app) }
+            cameForward = at
+        }
+        return found
+    }
+
     mutating func forget(before date: Date) { left.removeAll { $0.at < date } }
 }
 
@@ -106,8 +117,9 @@ public final class ClipboardMonitor: @unchecked Sendable {
         let count = pasteboard.changeCount
         guard count != lastCount else {
             lastCheck = started
-            // Kept well past the last check, because a copy may still be waiting for its final answer below.
-            state.withLock { $0.sources.forget(before: since.addingTimeInterval(-60)) }
+            // Kept well past the last check, because a copy may still be waiting for its final answer below, and
+            // a screenshot can reach its folder minutes after it was taken.
+            state.withLock { $0.sources.forget(before: since.addingTimeInterval(-600)) }
             return
         }
         // Only the first look at a copy waits for the main thread. Waiting twice could miss the next copy.
@@ -139,6 +151,17 @@ public final class ClipboardMonitor: @unchecked Sendable {
                 draft.sourceName = source.name
                 onEvent(.copied(draft))
             }
+        }
+    }
+
+    /// The app to credit for a screenshot taken at this moment, or nil if it must not be kept.
+    public func source(of moment: ScreenshotMoment) -> SourceApp? {
+        state.withLock { state in
+            guard !state.isPaused else { return nil }
+            let around = state.sources.apps(inFrontFrom: moment.window.lowerBound.addingTimeInterval(-margin),
+                                            to: moment.window.upperBound.addingTimeInterval(margin))
+            guard !around.contains(where: { $0.id.map(state.excluded.contains) ?? false }) else { return nil }
+            return state.sources.apps(inFrontFrom: moment.date, to: moment.date).last
         }
     }
 

@@ -40,7 +40,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             model.show(Toast(message: "\(problem) Choose another shortcut in Settings."))
         }
         model.openSettings = { [weak self] in self?.showSettings() }
+        model.openFull = { [weak self] in self?.panel.toggleFull() }
         model.confirmDeleteAll = { [weak self] in self?.confirmDeleteAll() }
+        model.confirmClearScreenshots = { [weak self] in self?.confirmClearScreenshots() }
         watchApps()
         schedulePruning()
         #if DEMO
@@ -54,7 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func begin() {
         model.start()
         // Nothing is read or saved until the welcome screen has explained why.
-        if preferences.hasSeenWelcome { model.monitor.start() } else { showWelcome() }
+        if preferences.hasSeenWelcome { model.startSaving() } else { showWelcome() }
     }
 
     #if DEMO
@@ -77,6 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case "light": NSApp.appearance = NSAppearance(named: .aqua)
         case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
         case "delete-all": confirmDeleteAll()
+        case "clear-screenshots": confirmClearScreenshots()
         case "settings":
             showSettings()
             (settingsWindow?.contentViewController as? NSTabViewController)?.selectedTabViewItemIndex = words.count > 1 ? Int(words[1]) ?? 0 : 0
@@ -142,6 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let change: (Shortcut) -> String? = { [weak self] in self?.changeShortcut($0) }
             tabs.addTabViewItem(tab("General", "gearshape", GeneralSettings(model: model, preferences: preferences, changeShortcut: change)))
             tabs.addTabViewItem(tab("History", "clock.arrow.circlepath", HistorySettings(model: model, preferences: preferences)))
+            tabs.addTabViewItem(tab("Screenshots", "camera.viewfinder", ScreenshotSettings(model: model, preferences: preferences)))
             tabs.addTabViewItem(tab("Privacy", "hand.raised", PrivacySettings(model: model, preferences: preferences)))
             tabs.addTabViewItem(tab("About", "info.circle", AboutSettings()))
             let window = Self.window(tabs, [.titled, .closable, .miniaturizable])
@@ -182,7 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         welcomeWindow?.close()
         welcomeWindow = nil
         if opensAtLogin != LoginItem.isOn, let problem = LoginItem.set(opensAtLogin) { model.show(Toast(message: problem)) }
-        model.monitor.start()
+        model.startSaving()
         model.refreshAccess()
     }
 
@@ -205,23 +209,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func confirmDeleteAll() {
+        let stats = model.stats
+        confirm("Delete everything you\u{2019}ve copied?",
+                "This removes \(Format.count(stats.itemCount, "item", "items")) from this Mac. You can\u{2019}t undo it."
+                    + (stats.screenshotCount > 0 ? " Your screenshot files stay where they are." : ""),
+                button: "Delete Everything", count: stats.itemCount, pinned: stats.pinnedCount) { self.model.deleteAll(keepPinned: $0) }
+    }
+
+    private func confirmClearScreenshots() {
+        let stats = model.stats
+        confirm("Clear all screenshots?",
+                "This removes \(Format.count(stats.screenshotCount, "screenshot", "screenshots")) from CopyAttic. You can\u{2019}t undo it. "
+                    + "The files in your screenshots folder stay, and so does everything else you\u{2019}ve copied.",
+                button: "Clear Screenshots", count: stats.screenshotCount, pinned: stats.pinnedScreenshotCount) { self.model.clearScreenshots(keepPinned: $0) }
+    }
+
+    /// Asks before deleting many items at once, and offers to keep the pinned ones when only some are pinned.
+    private func confirm(_ title: String, _ detail: String, button: String, count: Int, pinned: Int, delete: (_ keepPinned: Bool) -> Void) {
         panel.close()
-        let pinned = model.stats.pinnedCount
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Delete everything you\u{2019}ve copied?"
-        alert.informativeText = "This removes \(Format.count(model.stats.itemCount, "item", "items")) from this Mac. You can\u{2019}t undo it."
-        let deleteAll = alert.addButton(withTitle: "Delete Everything")
+        alert.messageText = title
+        alert.informativeText = detail
+        let deleteAll = alert.addButton(withTitle: button)
         deleteAll.hasDestructiveAction = true
         // Return must not delete everything by accident.
         deleteAll.keyEquivalent = ""
-        let offersKeep = pinned > 0 && pinned < model.stats.itemCount
+        let offersKeep = pinned > 0 && pinned < count
         if offersKeep { alert.addButton(withTitle: "Keep \(Format.count(pinned, "Pinned Item", "Pinned Items"))") }
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
         NSApp.activate()
         switch alert.runModal() {
-        case .alertFirstButtonReturn: model.deleteAll(keepPinned: false)
-        case .alertSecondButtonReturn where offersKeep: model.deleteAll(keepPinned: true)
+        case .alertFirstButtonReturn: delete(false)
+        case .alertSecondButtonReturn where offersKeep: delete(true)
         default: break
         }
     }

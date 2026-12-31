@@ -14,6 +14,8 @@ case "copy": board.clearContents(); board.setString(args[2], forType: .string)
 case "private": board.clearContents(); board.setString(args[2], forType: .string); board.setString("", forType: .init("org.nspasteboard.ConcealedType"))
 // Draws after emptying the clipboard, as slow apps do. That gap once made CopyAttic miss the copy.
 case "image": board.clearContents(); board.setData(picture(args[2], Int(args[3])!, Int(args[4])!), forType: .png)
+// A picture file straight onto the clipboard, the way ⌃⇧⌘4 puts a screenshot there.
+case "picture": board.clearContents(); board.setData(try! Data(contentsOf: URL(filePath: args[2])), forType: .png)
 // macOS lets CopyAttic open a copied file only while the app it was copied from is running, so this stays a while.
 case "file":
     board.clearContents(); board.writeObjects(args.dropFirst(3).map { URL(filePath: $0) as NSURL })

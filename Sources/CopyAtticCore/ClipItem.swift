@@ -75,15 +75,17 @@ public struct ClipDraft: Sendable {
     public var height: Int
     public var sourceID: String?
     public var sourceName: String?
+    public var isScreenshot: Bool
 
     public init(payload: ClipPayload, thumbnail: Data? = nil, width: Int = 0, height: Int = 0,
-                sourceID: String? = nil, sourceName: String? = nil) {
+                sourceID: String? = nil, sourceName: String? = nil, isScreenshot: Bool = false) {
         self.payload = payload
         self.thumbnail = thumbnail
         self.width = width
         self.height = height
         self.sourceID = sourceID
         self.sourceName = sourceName
+        self.isScreenshot = isScreenshot
     }
 }
 
@@ -107,11 +109,18 @@ public struct ClipItem: Identifiable, Equatable, Sendable {
     public var characterCount: Int
     public var isRich: Bool
     public var fileCount: Int
+    public var isScreenshot: Bool
 }
 
+/// The tabs, in the order they are shown.
 public enum ClipFilter: String, CaseIterable, Sendable {
-    case all, text, link, image, file, pinned
+    /// Everything except screenshots, which have a tab of their own.
+    case all
+    case screenshot, text, link, image, file, pinned
 }
+
+/// The two parts of the history. Each has its own limit for how long things are kept.
+public enum ClipShelf: Sendable { case copies, screenshots }
 
 /// Everything needed to undo a delete.
 public struct DeletedClip: Sendable {
@@ -122,6 +131,9 @@ public struct DeletedClip: Sendable {
 public struct HistoryStats: Equatable, Sendable {
     public var itemCount = 0
     public var pinnedCount = 0
+    /// Counted in `itemCount` too.
+    public var screenshotCount = 0
+    public var pinnedScreenshotCount = 0
     public var bytesOnDisk: Int64 = 0
 
     public init() {}

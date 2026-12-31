@@ -4,14 +4,18 @@ import SwiftUI
 
 /// Takes keys without making CopyAttic the active app, so the app being pasted into stays in front.
 private final class HistoryPanel: NSPanel {
+    #if DEMO
+    override var canBecomeKey: Bool { !Demo.isHandsOff }
+    #else
     override var canBecomeKey: Bool { true }
+    #endif
     override var canBecomeMain: Bool { false }
 }
 
 @MainActor
 final class PanelController: NSObject, NSWindowDelegate {
     private static let fullSize = NSSize(width: 780, height: 520)
-    private static let compactSize = NSSize(width: 400, height: 540)
+    private static let compactSize = NSSize(width: 420, height: 540)
     private static let radius = 22.0
 
     private let model: AppModel
@@ -89,6 +93,13 @@ final class PanelController: NSObject, NSWindowDelegate {
         open(compact: true, frame: NSRect(x: x, y: icon.minY - size.height - 6, width: size.width, height: size.height))
     }
 
+    private func show() {
+        #if DEMO
+        if Demo.isHandsOff { return panel.orderFrontRegardless() }
+        #endif
+        panel.makeKeyAndOrderFront(nil)
+    }
+
     /// - Parameter frame: Where the glass goes. The window itself is larger, to leave room for the shadow.
     private func open(compact: Bool, frame: NSRect) {
         isOpen = true
@@ -98,12 +109,12 @@ final class PanelController: NSObject, NSWindowDelegate {
         if Motion.isReduced {
             panel.alphaValue = 1
             panel.setFrame(final, display: true)
-            panel.makeKeyAndOrderFront(nil)
+            show()
         } else {
             // The list drops out of the menu bar. The full window rises into place.
             panel.alphaValue = 0
             panel.setFrame(final.offsetBy(dx: 0, dy: compact ? 12 : -14), display: true)
-            panel.makeKeyAndOrderFront(nil)
+            show()
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.2
                 context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)

@@ -16,6 +16,10 @@ final class Preferences {
     var pastesOnClick: Bool { didSet { defaults.set(pastesOnClick, forKey: "pastesOnClick") } }
     var alwaysPlainText: Bool { didSet { defaults.set(alwaysPlainText, forKey: "alwaysPlainText") } }
     var savesImages: Bool { didSet { defaults.set(savesImages, forKey: "savesImages") } }
+    var savesScreenshots: Bool { didSet { defaults.set(savesScreenshots, forKey: "savesScreenshots") } }
+    var screenshotRetention: Retention { didSet { defaults.set(screenshotRetention.rawValue, forKey: "screenshotRetentionDays") } }
+    /// The user's permission to read the folder where screenshots are saved.
+    var screenshotFolder: Data? { didSet { defaults.set(screenshotFolder, forKey: "screenshotFolder") } }
     var excludedApps: [ExcludedApp] { didSet { save(excludedApps, "excludedApps") } }
     var hasSeenWelcome: Bool { didSet { defaults.set(hasSeenWelcome, forKey: "hasSeenWelcome") } }
 
@@ -26,6 +30,9 @@ final class Preferences {
         pastesOnClick = defaults.bool(forKey: "pastesOnClick")
         alwaysPlainText = defaults.bool(forKey: "alwaysPlainText")
         savesImages = defaults.object(forKey: "savesImages") as? Bool ?? true
+        savesScreenshots = defaults.object(forKey: "savesScreenshots") as? Bool ?? true
+        screenshotRetention = (defaults.object(forKey: "screenshotRetentionDays") as? Int).map(Retention.init) ?? .screenshotStandard
+        screenshotFolder = defaults.data(forKey: "screenshotFolder")
         excludedApps = Self.load("excludedApps", defaults) ?? Self.passwordApps
         hasSeenWelcome = defaults.bool(forKey: "hasSeenWelcome")
     }

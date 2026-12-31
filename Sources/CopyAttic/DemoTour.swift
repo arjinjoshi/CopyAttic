@@ -15,6 +15,8 @@ final class DemoStage {
     var barIcon = Icons.menuBar()
     var note: Note?
     var chat: Chat?
+    var desk: [DeskView.File] = []
+    var page: ShotPage?
     /// Shows the clock and the other icons in the narrow stage too, so its bar reads as a menu bar.
     var showsStatus = false
 
@@ -25,6 +27,9 @@ final class DemoStage {
         var hasCaret = false
         /// How much of the selected line is marked, from 0 to 1.
         var marked = 1.0
+        /// Under the lines. The note is taller when it leaves room for one.
+        var picture: NSImage?
+        var takesPicture = false
     }
 
     struct Chat {
@@ -33,6 +38,15 @@ final class DemoStage {
         var draft = ""
         var hasCaret = false
         var sent: String?
+        /// For a picture instead of words. The chat is taller then.
+        var takesPicture = false
+        var draftPicture: NSImage?
+        var sentPicture: NSImage?
+    }
+
+    struct ShotPage {
+        var area: CGRect?
+        var showsPreview = false
     }
 
     @ObservationIgnored private var backdrop: NSWindow?
@@ -64,7 +78,8 @@ final class DemoStage {
 
     func close() {
         [backdrop, overlay].forEach { $0?.orderOut(nil) }
-        (backdrop, overlay, frame, note, chat) = (nil, nil, nil, nil, nil)
+        (backdrop, overlay, frame, note, chat, page, desk) = (nil, nil, nil, nil, nil, nil, [])
+        pointer.setCrosshair(false)
         showsStatus = false
     }
 
@@ -88,12 +103,7 @@ final class PointerView: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        let image = NSCursor.arrow.image
-        let scale = 1.5
-        arrow.contents = image.layerContents(forContentsScale: 4)
-        arrow.bounds = CGRect(x: 0, y: 0, width: image.size.width * scale, height: image.size.height * scale)
-        let tip = NSCursor.arrow.hotSpot
-        arrow.anchorPoint = CGPoint(x: tip.x / image.size.width, y: 1 - tip.y / image.size.height)
+        setCrosshair(false)
         ring.path = CGPath(ellipseIn: CGRect(x: -17, y: -17, width: 34, height: 34), transform: nil)
         ring.fillColor = NSColor(white: 1, alpha: 0.3).cgColor
         ring.strokeColor = NSColor(white: 1, alpha: 0.75).cgColor
@@ -104,6 +114,18 @@ final class PointerView: NSView {
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError("not used") }
+
+    /// The pointer looks like this while an area is being chosen for a screenshot.
+    func setCrosshair(_ on: Bool) {
+        let cursor = on ? NSCursor.crosshair : .arrow
+        let (image, scale) = (cursor.image, on ? 1.9 : 1.5)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        arrow.contents = image.layerContents(forContentsScale: 4)
+        arrow.bounds = CGRect(x: 0, y: 0, width: image.size.width * scale, height: image.size.height * scale)
+        arrow.anchorPoint = CGPoint(x: cursor.hotSpot.x / image.size.width, y: 1 - cursor.hotSpot.y / image.size.height)
+        CATransaction.commit()
+    }
 
     private(set) var spot = NSPoint.zero
 
@@ -169,6 +191,8 @@ private struct StageView: View {
                 NoteView(note: note, isTall: stage.isTall).padding(.top, stage.isTall ? 62 : 86).padding(.leading, stage.isTall ? 40 : 90)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            if !stage.desk.isEmpty { DeskView(files: stage.desk) }
+            if let page = stage.page { ShotPageView(page: page) }
             if let chat = stage.chat { ChatView(chat: chat).padding(.top, 62).padding(.leading, 40).frame(maxWidth: .infinity, alignment: .leading) }
         }
         .environment(\.colorScheme, .dark)
@@ -257,10 +281,16 @@ private struct NoteView: View {
             }
             .font(.system(size: isTall ? 23 : 17)).foregroundStyle(.black.opacity(0.85))
             .padding(20)
+            .overlay(alignment: .topLeading) {
+                if let picture = note.picture {
+                    Image(nsImage: picture).resizable().aspectRatio(contentMode: .fit).frame(width: 330).clipShape(.rect(cornerRadius: 8))
+                        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.black.opacity(0.12)) }.offset(x: 23, y: 122)
+                }
+            }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(.white)
         }
-        .frame(width: isTall ? 460 : 520, height: isTall ? 236 : 330)
+        .frame(width: isTall ? 460 : 520, height: note.takesPicture ? 400 : isTall ? 236 : 330)
         .clipShape(.rect(cornerRadius: 12))
         .shadow(color: .black.opacity(0.35), radius: 24, y: 14)
     }
@@ -286,20 +316,28 @@ private struct ChatView: View {
                     bubble(sent, Color(red: 0.36, green: 0.20, blue: 0.48), .white).frame(maxWidth: .infinity, alignment: .trailing)
                         .transition(.scale(scale: 0.7, anchor: .bottomTrailing).combined(with: .opacity).combined(with: .offset(y: 46)))
                 }
+                if let picture = chat.sentPicture {
+                    Image(nsImage: picture).resizable().aspectRatio(contentMode: .fit).frame(width: 316).clipShape(.rect(cornerRadius: 18))
+                        .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(.black.opacity(0.12)) }.frame(maxWidth: .infinity, alignment: .trailing)
+                        .transition(.scale(scale: 0.6, anchor: .bottomTrailing).combined(with: .opacity).combined(with: .offset(y: 60)))
+                }
                 Spacer(minLength: 0)
             }
             .padding(18)
             HStack(spacing: 1) {
                 Text(chat.draft).lineLimit(1)
+                if let picture = chat.draftPicture {
+                    Image(nsImage: picture).resizable().aspectRatio(contentMode: .fit).frame(height: 74).clipShape(.rect(cornerRadius: 8)).padding(.trailing, 6)
+                }
                 if chat.hasCaret { Rectangle().fill(.black).frame(width: 2, height: 25) }
                 Spacer(minLength: 0)
             }
             .font(.system(size: 22)).foregroundStyle(.black.opacity(0.88))
-            .padding(.horizontal, 18).frame(height: 50)
-            .overlay { Capsule().strokeBorder(.black.opacity(chat.hasCaret ? 0.42 : 0.2), lineWidth: 1.5) }
+            .padding(.horizontal, 18).frame(height: chat.draftPicture == nil ? 50 : 96)
+            .overlay { RoundedRectangle(cornerRadius: 25).strokeBorder(.black.opacity(chat.hasCaret ? 0.42 : 0.2), lineWidth: 1.5) }
             .padding([.horizontal, .bottom], 16)
         }
-        .frame(width: 460, height: 300)
+        .frame(width: 460, height: chat.takesPicture ? 400 : 300)
         .background(.white)
         .clipShape(.rect(cornerRadius: 12))
         .shadow(color: .black.opacity(0.35), radius: 24, y: 14)
@@ -327,6 +365,7 @@ struct DemoTour {
     func play(_ scene: String) async {
         HoverGuard.isOff = true
         model.preferences.retention = .standard
+        model.preferences.screenshotRetention = .screenshotStandard
         defer { HoverGuard.isOff = false }
         await rest(0.9)
         switch scene {
@@ -343,6 +382,9 @@ struct DemoTour {
         case "welcome": await welcome()
         case "permission", "mac-permission": await permission()
         case "mac-flow": await tallFlow(withShortcut: true)
+        case "mac-shot": await screenshot()
+        case "mac-limit": await screenshotLimit()
+        case "shelf": await shelf()
         case "tall-menu": await menu()
         case "tall-search": await tallSearch()
         case "tall-pin": await tallPin()
@@ -577,6 +619,97 @@ struct DemoTour {
             stage.chat?.sent = sent
         }
         await rest(2.5)
+    }
+
+    /// From a desktop full of screenshots to one that is taken as always, found in its own tab and pasted into a chat.
+    private func screenshot() async {
+        stage.showsStatus = true
+        for file in DeskView.mess {
+            withAnimation(.spring(duration: 0.35, bounce: 0.35)) { stage.desk.append(file) }
+            await rest(0.085)
+        }
+        for spot in [NSPoint(x: 300, y: 250), NSPoint(x: 660, y: 390), NSPoint(x: 420, y: 480)] { await glide(toStage: spot); await rest(0.25) }
+        await rest(0.8)
+        withAnimation(.easeOut(duration: 0.35)) { stage.desk = [] }
+        stage.page = .init()
+        await rest(1.4)
+        stage.pointer.setCrosshair(true)
+        let area = ShotPageView.area
+        await glide(toStage: area.origin)
+        await rest(0.3)
+        stage.page?.area = CGRect(origin: area.origin, size: .zero)
+        let end = NSPoint(x: area.maxX, y: (stage.frame?.height ?? 0) - area.maxY)
+        withAnimation(.timingCurve(0.45, 0, 0.15, 1, duration: PointerView.time(for: hypot(area.width, area.height)))) { stage.page?.area = area }
+        await stage.pointer.glide(to: end, straight: true)
+        await rest(0.35)
+        stage.pointer.press()
+        stage.page?.area = nil
+        stage.pointer.setCrosshair(false)
+        await rest(0.25)
+        withAnimation(.spring(duration: 0.4, bounce: 0.25)) { stage.page?.showsPreview = true }
+        await rest(2.2)
+        withAnimation(.easeIn(duration: 0.35)) { stage.page?.showsPreview = false }
+        await rest(0.3)
+        await model.addScreenshot(DemoShots.draft(DemoShots.ticket), taken: Date())
+        await rest(1.6)
+        panel.toggleFull()
+        await rest(1.4)
+        await click(150, 110)
+        await rest(1.8)
+        for row in [1, 0] { await hover(row: row); await rest(0.6) }
+        await click(row: 0)
+        await rest(2.2)
+        (stage.page, stage.chat) = (nil, .init(name: "Maya", question: "टिकट पठाऊ न!", takesPicture: true))
+        await glide(toStage: NSPoint(x: 420, y: 520))
+        await rest(1.4)
+        await glide(toStage: NSPoint(x: 150, y: 424))
+        stage.pointer.press()
+        stage.chat?.hasCaret = true
+        await rest(1)
+        let pasted = (try? await model.monitor.perform { $0.data(forType: .png) }).flatMap { $0 }.flatMap(NSImage.init(data:))
+        stage.chat?.draftPicture = pasted
+        await rest(1.5)
+        withAnimation(.spring(duration: 0.4, bounce: 0.25)) {
+            stage.chat?.draftPicture = nil
+            stage.chat?.sentPicture = pasted
+        }
+        await rest(2.2)
+        // And once more somewhere else, because a copy can go anywhere.
+        (stage.chat, stage.note) = (nil, .init(title: "Trip plan", lines: ["Bus to Pokhara, Friday morning", ""], hasCaret: true, takesPicture: true))
+        await glide(toStage: NSPoint(x: 540, y: 400))
+        await rest(1.2)
+        stage.note?.hasCaret = false
+        stage.note?.picture = pasted
+        await rest(2.5)
+    }
+
+    /// Goes through the choices for how long screenshots are kept.
+    private func screenshotLimit() async {
+        stage.showsStatus = true
+        guard let settings = showSettings(2), let frame = stage.frame else { return }
+        settings.setFrameOrigin(NSPoint(x: frame.midX - settings.frame.width / 2, y: frame.midY - settings.frame.height / 2 - 12))
+        await rest(1.4)
+        let spot = NSPoint(x: settings.frame.width - 66, y: settings.frame.height - 218)
+        await glide(to: spot, in: settings)
+        stage.pointer.press()
+        press(spot, in: settings)
+        await rest(0.9)
+        for _ in 0..<4 { key(125, in: settings); await rest(0.42) }
+        for _ in 0..<2 { key(126, in: settings); await rest(0.42) }
+        key(36, "\r", in: settings)
+        await rest(2.4)
+        settings.close()
+    }
+
+    /// The screenshots tab by itself, for pictures.
+    private func shelf() async {
+        await model.addScreenshot(DemoShots.draft(DemoShots.ticket), taken: Date())
+        panel.toggleFull()
+        await rest(0.8)
+        await click(150, 110)
+        await rest(0.6)
+        await glide(toPanel: 620, 580)
+        await rest(1.6)
     }
 
     // MARK: Moves

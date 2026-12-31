@@ -68,11 +68,12 @@ struct PreviewPane: View {
 
     private func details(for item: ClipItem) -> some View {
         Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 5) {
-            row("Copied from", item.sourceName ?? "Unknown app")
-            row("Copied", item.copiedAt.formatted(date: .abbreviated, time: .shortened)
+            row(item.isScreenshot ? "Taken in" : "Copied from", item.sourceName ?? "Unknown app")
+            // Copying a screenshot from here counts as well, and starts its time again.
+            row(item.isScreenshot && item.copyCount == 1 ? "Taken" : "Copied", item.copiedAt.formatted(date: .abbreviated, time: .shortened)
                 + (item.copyCount > 1 ? "  \u{00B7}  \(item.copyCount) times" : ""))
             row("Size", size(of: item))
-            row("Deletes itself", Format.expiry(of: item, model.preferences.retention))
+            row("Deletes itself", Format.expiry(of: item, model.retention(for: item)))
         }
         .font(.system(size: 11.5))
         .frame(maxWidth: .infinity, alignment: .leading)

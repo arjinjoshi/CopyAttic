@@ -81,15 +81,20 @@ public enum PasteboardReader {
     }
 
     private static func readImage(_ pasteboard: NSPasteboard, _ type: NSPasteboard.PasteboardType) -> ReadOutcome? {
-        guard let raw = pasteboard.data(forType: type) else { return nil }
+        pasteboard.data(forType: type).flatMap(imageOutcome)
+    }
+
+    /// Nil when this is not a picture that can be shown.
+    static func imageOutcome(for raw: Data) -> ReadOutcome? {
         // Checked before anything is unpacked. TIFF is uncompressed, so there only the pixel count matters.
         guard let source = CGImageSourceCreateWithData(raw as CFData, nil) else { return nil }
-        guard ImageTools.isSafeToDecode(source), type == .tiff || raw.count <= sizeLimit else { return .skipped(.tooLarge) }
+        let isTIFF = CGImageSourceGetType(source) as String? == NSPasteboard.PasteboardType.tiff.rawValue
+        guard ImageTools.isSafeToDecode(source), isTIFF || raw.count <= sizeLimit else { return .skipped(.tooLarge) }
         // TIFF from the clipboard is uncompressed, so it is stored as PNG instead.
-        guard let data = type == .tiff ? ImageTools.png(from: raw) : raw, let size = ImageTools.size(of: data) else { return nil }
+        guard let data = isTIFF ? ImageTools.png(from: raw) : raw, let size = ImageTools.size(of: data) else { return nil }
         guard data.count <= sizeLimit else { return .skipped(.tooLarge) }
         return .draft(ClipDraft(payload: ClipPayload(kind: .image, image: data), thumbnail: ImageTools.thumbnail(for: data),
-                                width: size.width, height: size.height))
+                                width: size.width, height: size.height, isScreenshot: ImageTools.isScreenshot(source)))
     }
 
     private static func readText(_ string: String, _ pasteboard: NSPasteboard) -> ReadOutcome {

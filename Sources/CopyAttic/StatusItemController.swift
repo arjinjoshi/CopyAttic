@@ -89,6 +89,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             pause.submenu?.addItem(Action("Until I Resume") { [model] in model.pause(for: nil) })
             menu.addItem(pause)
         }
+        if model.stats.screenshotCount > 0 {
+            menu.addItem(Action("Clear Screenshots\u{2026}") { [model] in model.confirmClearScreenshots() })
+        }
         menu.addItem(Action("Delete Everything\u{2026}") { [model] in model.confirmDeleteAll() })
         menu.addItem(.separator())
         menu.addItem(Action("Settings\u{2026}") { [model] in model.openSettings() })

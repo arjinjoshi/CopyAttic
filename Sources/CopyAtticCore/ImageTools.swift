@@ -23,6 +23,13 @@ public enum ImageTools {
         return (width, height)
     }
 
+    /// macOS writes this note into every screenshot it takes, also when the screenshot only goes to the clipboard.
+    static func isScreenshot(_ source: CGImageSource) -> Bool {
+        let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let exif = info?[kCGImagePropertyExifDictionary] as? [CFString: Any]
+        return exif?[kCGImagePropertyExifUserComment] as? String == "Screenshot"
+    }
+
     static func typeIdentifier(of data: Data) -> String? {
         CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceGetType($0) as String? }
     }

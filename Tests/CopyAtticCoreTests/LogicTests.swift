@@ -42,7 +42,7 @@ import Testing
         #expect(Retention.days(0).rawValue == 1)
         #expect(Retention(rawValue: 999_999).rawValue == 3_650)
         #expect(Retention.never.cutoff(from: .now) == nil)
-        #expect(Retention.presets.map(\.label) == ["After 1 day", "After 7 days", "After 30 days", "After 90 days", "Never"])
+        #expect(Retention.presets.map(\.label) == ["After 1 day", "After 7 days", "After 1 month", "After 3 months", "Never"])
     }
 
     @Test func hexColours() {

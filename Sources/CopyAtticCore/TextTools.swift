@@ -9,23 +9,30 @@ public enum TextTools {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
     }
 
-    public static func title(for payload: ClipPayload) -> String {
+    public static func title(for payload: ClipPayload, isScreenshot: Bool = false) -> String {
         switch payload.kind {
         case .text, .link:
             let start = (payload.text ?? "").drop { $0.isWhitespace || $0.isNewline }
             return String(start.prefix(titleLimit))
         case .image:
-            return "Image"
+            return isScreenshot ? "Screenshot" : "Image"
         case .file:
             guard let first = payload.files.first else { return "File" }
             return payload.files.count == 1 ? first.name : "\(first.name) and \(payload.files.count - 1) more"
         }
     }
 
-    static func searchBody(for payload: ClipPayload, sourceName: String?) -> String {
+    /// What to call a screenshot, from the words in it. They often start with a menu bar or a few buttons, so the first
+    /// line that is long enough to say something is used.
+    public static func heading(in words: String) -> String? {
+        let lines = words.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return lines.first { $0.count >= 12 && $0.contains(" ") } ?? lines.first { $0.count >= 3 }
+    }
+
+    static func searchBody(for payload: ClipPayload, sourceName: String?, isScreenshot: Bool) -> String {
         let main = switch payload.kind {
         case .text, .link: String((payload.text ?? "").prefix(searchLimit))
-        case .image: "image"
+        case .image: isScreenshot ? "screenshot image" : "image"
         case .file: payload.files.map(\.name).joined(separator: "\n")
         }
         return fold(main + "\n" + (sourceName ?? ""))

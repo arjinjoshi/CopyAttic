@@ -9,6 +9,7 @@ struct HistoryView: View {
             SearchBar(model: model)
             FilterBar(model: model)
             AccessBanner(model: model)
+            ScreenshotBanner(model: model)
             Divider()
             if model.items.isEmpty {
                 EmptyHistory(model: model)
@@ -72,6 +73,8 @@ private struct MoreMenu: View {
                 }
             }
             Divider()
+            Button("Clear Screenshots\u{2026}", role: .destructive) { model.confirmClearScreenshots() }
+                .disabled(model.stats.screenshotCount == 0)
             Button("Delete Everything\u{2026}", role: .destructive) { model.confirmDeleteAll() }
                 .disabled(model.stats.itemCount == 0)
             Divider()
@@ -90,13 +93,14 @@ private struct FilterBar: View {
     @Namespace private var highlight
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: model.isCompact ? 4 : 6) {
             ForEach(ClipFilter.allCases, id: \.self) { filter in
                 let isOn = model.filter == filter
                 Button { Motion.run(Motion.quick) { model.filter = filter } } label: {
                     Text(filter.label)
                         .font(.system(size: 12, weight: isOn ? .semibold : .regular))
-                        .padding(.horizontal, 11).padding(.vertical, 4)
+                        .lineLimit(1).fixedSize()
+                        .padding(.horizontal, model.isCompact ? 8 : 11).padding(.vertical, 4)
                         .foregroundStyle(isOn ? AnyShapeStyle(Theme.ink) : AnyShapeStyle(Theme.quiet))
                         .background {
                             Capsule().fill(Color.primary.opacity(0.09))
@@ -118,6 +122,7 @@ extension ClipFilter {
     var label: String {
         switch self {
         case .all: "All"
+        case .screenshot: "Screenshots"
         case .text: "Text"
         case .link: "Links"
         case .image: "Images"
@@ -141,6 +146,29 @@ private struct AccessBanner: View {
                 Spacer()
                 Button { SystemSettings.openClipboard() } label: {
                     Text("Open System Settings").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 10).frame(height: 22).background(Theme.ink, in: .rect(cornerRadius: 6))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 8)
+            .foregroundStyle(Theme.ink)
+            .background(Theme.lamp)
+        }
+    }
+}
+
+/// Shown above earlier screenshots when new ones can't be picked up.
+private struct ScreenshotBanner: View {
+    let model: AppModel
+
+    var body: some View {
+        if model.filter == .screenshot, !model.items.isEmpty, case .needsFolder(let folder) = model.screenshots {
+            HStack(spacing: 10) {
+                Image(systemName: "camera.viewfinder")
+                Text("New screenshots aren\u{2019}t kept until CopyAttic may look in \u{201C}\(folder)\u{201D}.").font(.system(size: 12, weight: .medium))
+                Spacer()
+                Button { model.chooseScreenshotFolder(thenShow: true) } label: {
+                    Text("Allow\u{2026}").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 10).frame(height: 22).background(Theme.ink, in: .rect(cornerRadius: 6))
                 }
                 .buttonStyle(.plain)
@@ -229,7 +257,7 @@ private struct ItemRow: View {
 
     var body: some View {
         HStack(spacing: 11) {
-            Leading(item: item)
+            Leading(item: item, isWide: model.filter == .screenshot)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 13)).lineLimit(1).truncationMode(.tail)
                 Text(detail).font(.system(size: 11)).foregroundStyle(Theme.quiet).lineLimit(1)
@@ -288,7 +316,8 @@ private struct ItemRow: View {
     }
 
     private var title: String {
-        if item.kind == .image { return item.imageText?.split(separator: "\n").first.map(String.init) ?? "Image" }
+        if item.isScreenshot { return item.imageText.flatMap(TextTools.heading) ?? item.title }
+        if item.kind == .image { return item.imageText?.split(separator: "\n").first.map(String.init) ?? item.title }
         let line = item.title.split(whereSeparator: \.isNewline).first.map(String.init) ?? item.title
         // The site and page matter in a narrow row. The full address is in the preview.
         return item.kind == .link ? line.replacing(/^https?:\/\/(www\.)?/.ignoresCase(), with: "") : line
@@ -296,19 +325,23 @@ private struct ItemRow: View {
 
     private var detail: String {
         var parts = [item.sourceName, Format.time(item.copiedAt)].compactMap { $0 }
-        if item.kind == .image { parts.append("\(item.width) \u{00D7} \(item.height)") }
+        // In the screenshots tab the picture takes that room.
+        if item.kind == .image, !item.isScreenshot { parts.append("\(item.width) \u{00D7} \(item.height)") }
         return parts.joined(separator: "  \u{00B7}  ")
     }
 }
 
 private struct Leading: View {
     let item: ClipItem
+    /// Screenshots are told apart by their picture, so in their own tab it gets more room.
+    let isWide: Bool
+    private var width: Double { isWide ? 58 : 34 }
 
     var body: some View {
         Group {
             if let data = item.thumbnail, let image = NSImage(data: data) {
                 Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
-                    .frame(width: 34, height: 34).clipShape(.rect(cornerRadius: 7))
+                    .frame(width: width, height: isWide ? 38 : 34, alignment: .top).clipShape(.rect(cornerRadius: 7))
                     .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(.primary.opacity(0.12)) }
             } else if item.kind == .file {
                 Image(nsImage: Icons.file(for: item)).resizable().frame(width: 32, height: 32)
@@ -325,7 +358,7 @@ private struct Leading: View {
                     .frame(width: 32, height: 32).background(.quaternary, in: .rect(cornerRadius: 7))
             }
         }
-        .frame(width: 34)
+        .frame(width: width)
         .accessibilityHidden(true)
     }
 }
@@ -337,18 +370,44 @@ private struct EmptyHistory: View {
         VStack(spacing: 8) {
             Image(nsImage: Icons.menuBar()).resizable().renderingMode(.template).frame(width: 54, height: 54).foregroundStyle(Theme.faint)
             Text(title).font(.system(size: 16, weight: .semibold))
-            Text(detail).font(.system(size: 13)).foregroundStyle(Theme.quiet)
+            Text(detail).font(.system(size: 13)).foregroundStyle(Theme.quiet).multilineTextAlignment(.center)
+            if model.filter == .screenshot, model.query.isEmpty {
+                switch model.screenshots {
+                case .needsFolder:
+                    Button { model.chooseScreenshotFolder(thenShow: true) } label: { Text("Allow\u{2026}").frame(width: 120) }
+                        .buttonStyle(LampButtonStyle(height: 30)).padding(.top, 8)
+                case .off:
+                    Button { model.setSavesScreenshots(true) } label: { Text("Save Screenshots").frame(width: 150) }
+                        .buttonStyle(LampButtonStyle(height: 30)).padding(.top, 8)
+                case .on: EmptyView()
+                }
+            }
         }
+        .padding(.horizontal, 30)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var title: String {
         if !model.query.isEmpty { return "No copies match \u{201C}\(model.query)\u{201D}" }
+        if model.filter == .screenshot {
+            return switch model.screenshots {
+            case .off: "Screenshots aren\u{2019}t being saved"
+            case .needsFolder: "Keep your screenshots here"
+            case .on: "No screenshots yet"
+            }
+        }
         return model.filter == .all ? "Your attic is empty" : "No \(model.filter == .pinned ? "pinned items" : model.filter.label.lowercased()) yet"
     }
 
     private var detail: String {
         if !model.query.isEmpty { return "Try fewer words, or press Esc to clear the search." }
+        if model.filter == .screenshot {
+            return switch model.screenshots {
+            case .off: "Switch it on to keep new ones here."
+            case .needsFolder(let folder): "Your Mac saves them in \u{201C}\(folder)\u{201D}. Let CopyAttic look in that folder, and new ones show up here."
+            case .on: "Take one with \u{21E7}\u{2318}3 or \u{21E7}\u{2318}4. It shows up here when its small preview goes away."
+            }
+        }
         if model.filter == .pinned { return "Press \u{2318}P on an item to keep it here for good." }
         return "Copy something with \u{2318}C and it will show up here."
     }
@@ -361,7 +420,7 @@ private struct Footer: View {
         HStack(spacing: 14) {
             if model.items.isEmpty {
                 Spacer()
-                Text(Format.count(model.stats.itemCount, "item", "items")).foregroundStyle(Theme.quiet)
+                Text(count).foregroundStyle(Theme.quiet)
             } else if model.picks.isEmpty {
                 hint("\u{21A9}", model.preferences.pastesOnClick ? "Paste" : "Copy")
                 if !model.isCompact {
@@ -371,7 +430,7 @@ private struct Footer: View {
                 hint("\u{2318}P", "Pin")
                 hint("\u{2318}\u{232B}", "Delete")
                 Spacer()
-                Text(Format.count(model.stats.itemCount, "item", "items")).foregroundStyle(Theme.quiet)
+                Text(count).foregroundStyle(Theme.quiet)
             } else {
                 Text("\(model.picks.ids.count) picked").fontWeight(.semibold)
                 Button("Clear") { model.picks.clear() }.buttonStyle(.link)
@@ -387,6 +446,12 @@ private struct Footer: View {
         .controlSize(.small)
         .padding(.horizontal, 16)
         .frame(height: 38)
+    }
+
+    private var count: String {
+        let screenshots = model.stats.screenshotCount
+        return model.filter == .screenshot ? Format.count(screenshots, "screenshot", "screenshots")
+            : Format.count(model.stats.itemCount - screenshots, "item", "items")
     }
 
     private func hint(_ keys: String, _ label: String) -> some View {

@@ -39,6 +39,11 @@ extension SourceApp {
     }
 }
 
+/// Whether new screenshots are being picked up. The name is that of the folder they are saved in.
+enum ScreenshotStatus: Equatable {
+    case off, needsFolder(String), on(String)
+}
+
 enum ClipboardAccess { case notAsked, allowed, asksEveryTime, denied }
 
 /// Everything the windows show, and every action they offer.
@@ -60,6 +65,7 @@ final class AppModel {
     private(set) var toast: Toast?
     private(set) var hasMore = false
     private(set) var access = ClipboardAccess.allowed
+    private(set) var screenshots = ScreenshotStatus.off
     private(set) var pausedUntil: Date?
     /// Items still waiting while pasting one by one.
     private(set) var oneByOne = PasteQueue()
@@ -78,7 +84,9 @@ final class AppModel {
     @ObservationIgnored var closePanel: (_ atOnce: Bool) -> Void = { _ in }
     @ObservationIgnored var showCopied: () -> Void = {}
     @ObservationIgnored var openSettings: () -> Void = {}
+    @ObservationIgnored var openFull: () -> Void = {}
     @ObservationIgnored var confirmDeleteAll: () -> Void = {}
+    @ObservationIgnored var confirmClearScreenshots: () -> Void = {}
     @ObservationIgnored private var reloadTask: Task<Void, Never>?
     @ObservationIgnored private var previewTask: Task<Void, Never>?
     @ObservationIgnored private var restTask: Task<Void, Never>?
@@ -87,12 +95,18 @@ final class AppModel {
     @ObservationIgnored private var lastDeleted: DeletedClip?
     @ObservationIgnored private var pasteWatcher: Any?
     @ObservationIgnored private var imageQueue: AsyncStream<Int64>.Continuation?
+    @ObservationIgnored private var watcher: ScreenshotWatcher?
+    @ObservationIgnored private let newScreenshots: AsyncStream<(ClipDraft, ScreenshotMoment)>.Continuation
+    /// Nothing is read or saved before the welcome window has explained why.
+    @ObservationIgnored private var isSaving = false
 
     init(preferences: Preferences, store: HistoryStore, pasteboard: NSPasteboard) {
         self.preferences = preferences
         self.store = store
         isRealClipboard = pasteboard.name == .general
         let (events, eventSink) = AsyncStream.makeStream(of: ClipboardMonitor.Event.self)
+        let (shots, shotSink) = AsyncStream.makeStream(of: (ClipDraft, ScreenshotMoment).self)
+        newScreenshots = shotSink
         monitor = ClipboardMonitor(pasteboard: pasteboard, frontmost: {
             #if DEMO
             if let source = Demo.source { return source }
@@ -105,6 +119,9 @@ final class AppModel {
             // One at a time, so quick copies are saved in the order they were made.
             for await event in events { await self?.handle(event) }
         }
+        Task { [weak self] in
+            for await (draft, moment) in shots { await self?.keepScreenshot(draft, taken: moment) }
+        }
         if store.recoveredFrom != nil {
             show(Toast(message: "Your saved history was damaged. It was set aside and a new one started."))
         }
@@ -113,18 +130,26 @@ final class AppModel {
     func start() {
         startReadingImages()
         refreshAccess()
+        refreshScreenshots()
         reload(selectFirst: true)
         Task { await pruneNow() }
     }
 
     // MARK: Capturing
 
+    func startSaving() {
+        isSaving = true
+        monitor.start()
+        refreshScreenshots()
+    }
+
     private func handle(_ event: ClipboardMonitor.Event) async {
         switch event {
         case .skipped(.unreadable): refreshAccess(readFailed: true)
         case .skipped: break
         case .copied(let draft):
-            if draft.payload.kind == .image, !preferences.savesImages { return }
+            // A screenshot taken with ⌃⇧⌘4 goes to the clipboard instead of the folder.
+            if draft.isScreenshot ? !preferences.savesScreenshots : draft.payload.kind == .image && !preferences.savesImages { return }
             if !oneByOne.isEmpty { stopOneByOne(message: "Stopped pasting one by one because you copied something new.") }
             do {
                 let item = try await store.add(draft)
@@ -138,6 +163,84 @@ final class AppModel {
             }
         }
     }
+
+    /// Saves a screenshot from the folder, unless it shows an app that nothing should be saved from.
+    private func keepScreenshot(_ draft: ClipDraft, taken moment: ScreenshotMoment) async {
+        guard preferences.savesScreenshots, let source = monitor.source(of: moment) else { return }
+        var draft = draft
+        draft.sourceID = source.id
+        draft.sourceName = source.name
+        await addScreenshot(draft, taken: moment.date)
+    }
+
+    func addScreenshot(_ draft: ClipDraft, taken date: Date) async {
+        do {
+            let item = try await store.add(draft, now: date)
+            if item.imageText == nil { imageQueue?.yield(item.id) }
+            showCopied()
+            reload(animated: true)
+        } catch {
+            report(error)
+        }
+    }
+
+    /// Starts, stops or moves the watching to match the settings, and where macOS saves screenshots right now.
+    func refreshScreenshots() {
+        guard preferences.savesScreenshots else {
+            stopWatching()
+            return screenshots = .off
+        }
+        #if DEMO
+        if Demo.pretendsFolder { return screenshots = .on("Desktop") }
+        #endif
+        let expected = ScreenshotFolder.expected
+        let name = ScreenshotFolder.name(of: expected)
+        if let watcher, ScreenshotFolder.isSame(watcher.folder, expected) { return screenshots = .on(name) }
+        stopWatching()
+        screenshots = .needsFolder(name)
+        guard let bookmark = preferences.screenshotFolder, let (folder, renewed) = ScreenshotFolder.open(bookmark) else { return }
+        guard ScreenshotFolder.isSame(folder, expected) else { return folder.stopAccessingSecurityScopedResource() }
+        if let renewed { preferences.screenshotFolder = renewed }
+        guard isSaving else {
+            folder.stopAccessingSecurityScopedResource()
+            return screenshots = .on(name)
+        }
+        let watcher = ScreenshotWatcher(folder: folder, onScreenshot: { [newScreenshots] in newScreenshots.yield(($0, $1)) }, onLost: { [weak self] in
+            Task { @MainActor in
+                self?.stopWatching()
+                self?.refreshScreenshots()
+            }
+        })
+        guard watcher.start() else { return folder.stopAccessingSecurityScopedResource() }
+        watcher.setPaused(isPaused)
+        self.watcher = watcher
+        screenshots = .on(name)
+    }
+
+    private func stopWatching() {
+        watcher?.stop()
+        watcher?.folder.stopAccessingSecurityScopedResource()
+        watcher = nil
+    }
+
+    func setSavesScreenshots(_ saves: Bool) {
+        preferences.savesScreenshots = saves
+        refreshScreenshots()
+    }
+
+    /// - Parameter thenShow: Opens the screenshots tab again afterwards, because asking closes the window.
+    func chooseScreenshotFolder(thenShow: Bool = false) {
+        closePanel(true)
+        if let bookmark = ScreenshotFolder.ask() {
+            preferences.screenshotFolder = bookmark
+            setSavesScreenshots(true)
+        }
+        guard thenShow else { return }
+        openFull()
+        filter = .screenshot
+    }
+
+    func retention(for item: ClipItem) -> Retention { item.isScreenshot ? preferences.screenshotRetention : preferences.retention }
 
     /// Done after saving, because a file on a slow or sleeping disk can take a while to answer.
     private func rememberFiles(_ files: [FileReference], for id: Int64) {
@@ -159,7 +262,7 @@ final class AppModel {
                 guard let image = try? await store.payload(for: id)?.image else { continue }
                 let words = autoreleasepool { ImageTools.recognizeText(in: image) }
                 try? await store.setImageText(words, for: id)
-                    await self?.reload()
+                await self?.reload()
             }
         }
     }
@@ -172,6 +275,7 @@ final class AppModel {
     func pause(for duration: TimeInterval?) {
         pausedUntil = duration.map { Date().addingTimeInterval($0) } ?? .distantFuture
         monitor.setPaused(true)
+        watcher?.setPaused(true)
         resumeTask?.cancel()
         guard let duration else { return }
         resumeTask = Task { [weak self] in
@@ -184,6 +288,7 @@ final class AppModel {
         resumeTask?.cancel()
         pausedUntil = nil
         monitor.setPaused(false)
+        watcher?.setPaused(false)
     }
 
     func refreshAccess(readFailed: Bool = false) {
@@ -247,6 +352,7 @@ final class AppModel {
         filter = .all
         picks.clear()
         refreshAccess()
+        refreshScreenshots()
         reload(selectFirst: true)
     }
 
@@ -489,9 +595,17 @@ final class AppModel {
         change { try await $0.deleteAll(keepPinned: keepPinned) }
     }
 
+    func clearScreenshots(keepPinned: Bool) {
+        lastDeleted = nil
+        preview = nil
+        change { try await $0.deleteAll(.screenshots, keepPinned: keepPinned) }
+    }
+
     func pruneNow() async {
         do {
-            if try await store.prune(preferences.retention) > 0 { reload() }
+            let copies = try await store.prune(preferences.retention, of: .copies)
+            let screenshots = try await store.prune(preferences.screenshotRetention, of: .screenshots)
+            if copies + screenshots > 0 { reload() }
         } catch {
             report(error)
         }

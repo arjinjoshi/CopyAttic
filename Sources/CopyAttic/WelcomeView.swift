@@ -28,14 +28,17 @@ struct WelcomeView: View {
                     Toggle("Start when you log in", isOn: $opensAtLogin).labelsHidden().toggleStyle(.switch)
                 }
                 step("cursorarrow.click", "Paste with one click", pasteDetail) { pasteControl }
+                step("camera.viewfinder", "Keep your screenshots too", screenshotDetail) { screenshotControl }
                 step("keyboard", "Open it with a shortcut", "Click the keys to choose your own.") {
                     ShortcutRecorder(shortcut: preferences.shortcut, onChange: changeShortcut)
                 }
             }
             .padding(.horizontal, 34)
 
-            Text("Copies stay on this Mac and are deleted after \(preferences.retention.rawValue) days. You can change that in Settings.")
-                .font(.callout).foregroundStyle(.secondary).padding(.top, 22)
+            Text("Everything stays on this Mac. Copies are deleted after \(preferences.retention.rawValue) days and screenshots after \(preferences.screenshotRetention.rawValue). You can change both in Settings.")
+                .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 22).padding(.horizontal, 60)
             mainButton
                 .buttonStyle(LampButtonStyle(height: 34))
                 .keyboardShortcut(.defaultAction)
@@ -107,6 +110,17 @@ struct WelcomeView: View {
                 askedToPaste = true
             }
         }
+    }
+
+    private var screenshotDetail: String {
+        switch model.screenshots {
+        case .needsFolder(let folder): "Optional. Your Mac saves them in \u{201C}\(folder)\u{201D}. Let CopyAttic look in that folder."
+        case .on, .off: "New ones get their own tab."
+        }
+    }
+
+    @ViewBuilder private var screenshotControl: some View {
+        if case .on = model.screenshots { done } else { Button("Allow\u{2026}") { model.chooseScreenshotFolder() } }
     }
 
     private var done: some View {

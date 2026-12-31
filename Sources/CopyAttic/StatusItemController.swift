@@ -32,6 +32,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     private func draw(tick: Double? = nil, isPaused: Bool, waiting: Int) {
         item.button?.image = Icons.menuBar(isPaused: isPaused, tick: tick)
+        #if DEMO
+        DemoStage.shared.barIcon = Icons.menuBar(isPaused: isPaused, tick: tick)
+        #endif
         item.button?.title = waiting > 0 ? " \(waiting)" : ""
         item.button?.toolTip = isPaused ? "CopyAttic is paused" : "CopyAttic"
         item.button?.setAccessibilityLabel(isPaused ? "CopyAttic, paused" : "CopyAttic")

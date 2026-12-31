@@ -59,7 +59,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case "compact": statusItem.openList()
         case "close": panel.close()
         case "welcome": showWelcome()
-        case "stage": Demo.toggleStage()
+        case "stage": DemoStage.shared.open(words.last == "tall" ? .tall : .wide)
+        case "unstage": DemoStage.shared.close()
+        case "play":
+            let tour = DemoTour(model: model, panel: panel, window: panel.window, openList: { [weak self] in self?.statusItem.openList() },
+                                showSettings: { [weak self] in self?.follow("settings \($0)"); return self?.settingsWindow },
+                                askDeleteAll: { [weak self] in self?.confirmDeleteAll() })
+            Task { await tour.play(words.last ?? "") }
         case "light": NSApp.appearance = NSAppearance(named: .aqua)
         case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
         case "delete-all": confirmDeleteAll()

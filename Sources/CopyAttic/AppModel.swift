@@ -92,7 +92,12 @@ final class AppModel {
         self.store = store
         self.pasteboard = pasteboard
         let (events, eventSink) = AsyncStream.makeStream(of: ClipboardMonitor.Event.self)
-        monitor = ClipboardMonitor(pasteboard: pasteboard, frontmost: { SourceApp(NSWorkspace.shared.frontmostApplication) },
+        monitor = ClipboardMonitor(pasteboard: pasteboard, frontmost: {
+            #if DEMO
+            if let source = Demo.source { return source }
+            #endif
+            return SourceApp(NSWorkspace.shared.frontmostApplication)
+        },
                                    onEvent: { eventSink.yield($0) })
         applyExclusions()
         Task { [weak self] in

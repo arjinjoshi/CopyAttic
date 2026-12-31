@@ -16,6 +16,9 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     private let model: AppModel
     private let panel: HistoryPanel
+    #if DEMO
+    var window: NSWindow { panel }
+    #endif
     private var keyMonitor: Any?
     /// Clicking the menu bar icon first takes focus away, which closes the panel, then arrives as a click.
     private var closedAt = Date.distantPast
@@ -52,7 +55,10 @@ final class PanelController: NSObject, NSWindowDelegate {
         #if DEMO
         if Demo.staysOpen { screen = NSScreen.screens.first }
         #endif
-        guard let area = screen?.visibleFrame else { return }
+        guard var area = screen?.visibleFrame else { return }
+        #if DEMO
+        if let stage = DemoStage.shared.frame { area = stage }
+        #endif
         let size = Self.fullSize
         open(compact: false, frame: NSRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2 + area.height * 0.06,
                                            width: size.width, height: size.height))
@@ -62,8 +68,14 @@ final class PanelController: NSObject, NSWindowDelegate {
     func toggleCompact(under button: NSStatusBarButton) {
         if isOpen { return close() }
         guard Date().timeIntervalSince(closedAt) > 0.25, let window = button.window else { return }
-        let icon = window.convertToScreen(button.convert(button.bounds, to: nil))
-        let area = (window.screen ?? NSScreen.main)?.visibleFrame ?? icon
+        var icon = window.convertToScreen(button.convert(button.bounds, to: nil))
+        var area = (window.screen ?? NSScreen.main)?.visibleFrame ?? icon
+        #if DEMO
+        if let stage = DemoStage.shared.frame {
+            area = stage
+            icon = NSRect(x: stage.minX + DemoStage.shared.iconX, y: stage.maxY - DemoStage.barHeight, width: 0, height: 0)
+        }
+        #endif
         let size = Self.compactSize
         let x = min(max(icon.midX - size.width / 2, area.minX + 8), area.maxX - size.width - 8)
         open(compact: true, frame: NSRect(x: x, y: icon.minY - size.height - 6, width: size.width, height: size.height))

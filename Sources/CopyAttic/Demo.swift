@@ -1,7 +1,6 @@
 #if DEMO
 import AppKit
 import CopyAtticCore
-import SwiftUI
 
 /// Only in the demo build, which is used for tests and screen recordings. It has its own bundle id, its own
 /// history and its own private clipboard, so nobody's real copies are ever read or shown.
@@ -21,22 +20,8 @@ enum Demo {
         }
     }
 
-    private static var stage: NSWindow?
-
-    /// A plain colourful window behind the panel, so glass can be checked and filmed without anyone's desktop in view.
-    static func toggleStage() {
-        if let stage {
-            stage.orderOut(nil)
-            return self.stage = nil
-        }
-        guard let screen = NSScreen.screens.first else { return }
-        let window = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
-        window.level = .floating
-        window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: Stage())
-        window.orderFrontRegardless()
-        stage = window
-    }
+    /// The app that dummy copies seem to come from while a scene plays.
+    static var source: SourceApp?
 
     static func prepare(_ model: AppModel, then begin: @escaping @MainActor () -> Void) {
         let arguments = CommandLine.arguments
@@ -123,20 +108,6 @@ enum Demo {
         ("Rooftop Film Night" as NSString).draw(at: NSPoint(x: 110, y: 760), withAttributes: title)
         ("Saturday 14 June, doors open 8 pm" as NSString).draw(at: NSPoint(x: 116, y: 670), withAttributes: detail)
         return rep.representation(using: .png, properties: [:])
-    }
-}
-
-private struct Stage: View {
-    var body: some View {
-        ZStack {
-            LinearGradient(colors: [Color(red: 0.98, green: 0.72, blue: 0.42), Color(red: 0.80, green: 0.36, blue: 0.42), Color(red: 0.24, green: 0.16, blue: 0.36)],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
-            Circle().fill(Color(red: 1, green: 0.9, blue: 0.66)).frame(width: 340).offset(x: 260, y: -150)
-            Circle().fill(Color(red: 0.36, green: 0.62, blue: 0.68)).frame(width: 460).offset(x: -330, y: 190)
-            RoundedRectangle(cornerRadius: 60).fill(Color(red: 0.95, green: 0.55, blue: 0.30)).frame(width: 330, height: 330)
-                .rotationEffect(.degrees(24)).offset(x: 190, y: 260)
-        }
-        .ignoresSafeArea()
     }
 }
 #endif

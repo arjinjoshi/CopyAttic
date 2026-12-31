@@ -201,7 +201,15 @@ enum HoverGuard {
         restingPlace = NSEvent.mouseLocation
     }
 
+    #if DEMO
+    /// While a scene plays, the pointer of whoever is using the Mac must not change it.
+    static var isOff = false
+    #endif
+
     static func isRealHover() -> Bool {
+        #if DEMO
+        if isOff { return false }
+        #endif
         if isKeyboard, NSEvent.mouseLocation == restingPlace { return false }
         isKeyboard = false
         return true

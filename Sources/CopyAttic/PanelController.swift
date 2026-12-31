@@ -96,7 +96,12 @@ final class PanelController: NSObject, NSWindowDelegate {
         panel.orderOut(nil)
     }
 
-    func windowDidResignKey(_ notification: Notification) { close() }
+    func windowDidResignKey(_ notification: Notification) {
+        #if DEMO
+        if Demo.staysOpen { return }
+        #endif
+        close()
+    }
 
     // MARK: Keys
 

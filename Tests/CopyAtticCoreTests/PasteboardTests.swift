@@ -6,16 +6,18 @@ import Testing
 @Suite struct PasteboardTests {
     let board = NSPasteboard.withUniqueName()
 
+    private func read() -> ReadOutcome { PasteboardReader.read(board, expecting: board.changeCount) }
+
     private func draft() throws -> ClipDraft {
-        guard case .draft(let draft) = PasteboardReader.read(board) else {
-            Issue.record("expected something readable, got \(PasteboardReader.read(board))")
+        guard case .draft(let draft) = read() else {
+            Issue.record("expected something readable, got \(read())")
             throw CancellationError()
         }
         return draft
     }
 
     private func skipped() -> SkipReason? {
-        if case .skipped(let reason) = PasteboardReader.read(board) { reason } else { nil }
+        if case .skipped(let reason) = read() { reason } else { nil }
     }
 
     private func set(_ string: String, extra: [String: Data] = [:]) {
@@ -82,7 +84,7 @@ import Testing
         set("  \n\t ")
         #expect(skipped() == .blank)
         board.clearContents()
-        if case .empty = PasteboardReader.read(board) {} else { Issue.record("expected empty") }
+        if case .empty = read() {} else { Issue.record("expected empty") }
     }
 
     @Test func skipsAnythingOverTheLimit() {
@@ -123,18 +125,15 @@ import Testing
         #expect(ImageTools.downsample(bomb, maxPixels: 100) == nil)
     }
 
-    @Test func aPrivateCopyArrivingMidReadIsNeverKept() {
+    @Test func aCopyReplacedMidReadIsNeverKept() {
         set("harmless")
-        var swapped = false
-        let outcome = PasteboardReader.read(board, betweenSteps: {
-            guard !swapped else { return }
-            swapped = true
+        let count = board.changeCount
+        let outcome = PasteboardReader.read(board, expecting: count) {
             set("hunter2", extra: ["org.nspasteboard.ConcealedType": Data()])
-        })
-        guard case .skipped(.markedPrivate) = outcome else {
-            Issue.record("kept a private copy: \(outcome)")
-            return
         }
+        if case .changed = outcome {} else { Issue.record("kept something: \(outcome)") }
+        if case .changed = PasteboardReader.read(board, expecting: count) {} else { Issue.record("read a newer copy") }
+        #expect(skipped() == .markedPrivate)
     }
 
     @Test func readsLargeTextQuickly() async throws {

@@ -14,6 +14,8 @@ public enum ReadOutcome: Sendable {
     case draft(ClipDraft)
     case skipped(SkipReason)
     case empty
+    /// Something else was copied before the read finished, so nothing was kept.
+    case changed
 }
 
 extension NSPasteboard.PasteboardType {
@@ -34,19 +36,16 @@ public enum PasteboardReader {
         "com.agilebits.onepassword", "net.antelle.keeweb",
     ]
 
-    public static func read(_ pasteboard: NSPasteboard) -> ReadOutcome {
-        read(pasteboard, betweenSteps: {})
+    /// Reads the copy with this change count and no other. Another app can replace the clipboard halfway through a
+    /// read. Then the checks that were made may not belong to the data that was read, so it is thrown away.
+    public static func read(_ pasteboard: NSPasteboard, expecting count: Int) -> ReadOutcome {
+        read(pasteboard, expecting: count, betweenSteps: {})
     }
 
-    /// Another app can replace the clipboard halfway through a read. Then the privacy markers that were checked
-    /// may not belong to the data that was read, so the result is thrown away and read again.
-    static func read(_ pasteboard: NSPasteboard, betweenSteps: () -> Void) -> ReadOutcome {
-        for _ in 0..<3 {
-            let count = pasteboard.changeCount
-            let outcome = readOnce(pasteboard, betweenSteps)
-            if pasteboard.changeCount == count { return outcome }
-        }
-        return .empty
+    static func read(_ pasteboard: NSPasteboard, expecting count: Int, betweenSteps: () -> Void) -> ReadOutcome {
+        guard pasteboard.changeCount == count else { return .changed }
+        let outcome = readOnce(pasteboard, betweenSteps)
+        return pasteboard.changeCount == count ? outcome : .changed
     }
 
     private static func readOnce(_ pasteboard: NSPasteboard, _ betweenSteps: () -> Void) -> ReadOutcome {

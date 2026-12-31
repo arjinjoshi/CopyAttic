@@ -1,0 +1,141 @@
+import AppKit
+import os
+
+/// Which app was in front, so a copy can be credited to it or ignored.
+public struct SourceApp: Sendable, Equatable {
+    public var id: String?
+    public var name: String?
+
+    public init(id: String? = nil, name: String? = nil) {
+        self.id = id
+        self.name = name
+    }
+}
+
+/// Remembers which apps were in front and when. The clipboard is only checked every so often, so a copy could
+/// have come from any app that was in front since the check before, not just the one in front now.
+struct SourceHistory: Sendable {
+    private(set) var current = SourceApp()
+    private var left: [(app: SourceApp, at: Date)] = []
+
+    mutating func activate(_ app: SourceApp, at date: Date) {
+        guard app != current else { return }
+        left.append((current, date))
+        current = app
+    }
+
+    func apps(inFrontSince date: Date) -> [SourceApp] {
+        left.filter { $0.at >= date }.map(\.app) + [current]
+    }
+
+    mutating func forget(before date: Date) { left.removeAll { $0.at < date } }
+}
+
+/// Watches the clipboard from its own queue. Reading can block while macOS asks the user for
+/// permission, and that must never freeze the app.
+public final class ClipboardMonitor: @unchecked Sendable {
+    public enum Event: Sendable {
+        case copied(ClipDraft)
+        case skipped(SkipReason)
+    }
+
+    private struct State {
+        var sources = SourceHistory()
+        var excluded: Set<String> = []
+        var isPaused = false
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: State())
+    private let queue = DispatchQueue(label: "clipboard", qos: .userInitiated)
+    // These are only touched on `queue`.
+    private let pasteboard: NSPasteboard
+    private var lastCount = 0
+    private var lastCheck = Date()
+    private var timer: DispatchSourceTimer?
+
+    private let interval: Double
+    /// macOS can report an app switch slightly late.
+    private let margin = 0.3
+    private let frontmost: @MainActor @Sendable () -> SourceApp?
+    private let onEvent: @Sendable (Event) -> Void
+
+    /// - Parameter frontmost: The app in front right now, asked for only when something was copied.
+    public init(pasteboard: NSPasteboard, interval: Double = 0.4, frontmost: @escaping @MainActor @Sendable () -> SourceApp?,
+                onEvent: @escaping @Sendable (Event) -> Void) {
+        self.pasteboard = pasteboard
+        self.interval = interval
+        self.frontmost = frontmost
+        self.onEvent = onEvent
+    }
+
+    public func start() {
+        queue.async { [self] in
+            guard timer == nil else { return }
+            lastCount = pasteboard.changeCount
+            lastCheck = Date()
+            let timer = DispatchSource.makeTimerSource(queue: queue)
+            timer.schedule(deadline: .now() + interval, repeating: interval, leeway: .milliseconds(Int(interval * 200)))
+            timer.setEventHandler { [weak self] in self?.check() }
+            timer.resume()
+            self.timer = timer
+        }
+    }
+
+    public func setPaused(_ paused: Bool) { state.withLock { $0.isPaused = paused } }
+    public func setExcluded(_ ids: Set<String>) { state.withLock { $0.excluded = ids } }
+    public func appBecameActive(_ app: SourceApp) { state.withLock { $0.sources.activate(app, at: Date()) } }
+
+    /// Reads once so macOS shows its permission question while the welcome screen explains it.
+    public func askForAccess(then finished: @escaping @Sendable () -> Void) {
+        queue.async { [self] in
+            _ = pasteboard.string(forType: .string)
+            finished()
+        }
+    }
+
+    private func check() {
+        let started = Date()
+        let since = lastCheck.addingTimeInterval(-margin)
+        let count = pasteboard.changeCount
+        guard count != lastCount else {
+            lastCheck = started
+            state.withLock { $0.sources.forget(before: since) }
+            return
+        }
+        if let app = DispatchQueue.main.sync(execute: { MainActor.assumeIsolated(frontmost) }) { appBecameActive(app) }
+
+        // Ruled out before reading, so an excluded app's copy never even enters memory.
+        guard let source = allowedSource(since: since) else { return finish(count, started) }
+        let outcome = autoreleasepool { PasteboardReader.read(pasteboard, expecting: count) }
+        // Replaced during the read. Leaving `lastCount` alone makes the next check judge the new copy afresh.
+        if case .changed = outcome { return }
+        finish(count, started)
+        // Reading may have waited on a permission question, so pausing or switching apps meanwhile still counts.
+        guard allowedSource(since: since) != nil else { return }
+
+        switch outcome {
+        case .empty, .changed: break
+        case .skipped(let reason): onEvent(.skipped(reason))
+        case .draft(var draft):
+            draft.sourceID = source.id
+            draft.sourceName = source.name
+            onEvent(.copied(draft))
+        }
+    }
+
+    private func finish(_ count: Int, _ date: Date) {
+        lastCount = count
+        lastCheck = date
+    }
+
+    /// The app to credit, or nil if copies must not be kept right now. Copies made while paused are passed over for good.
+    private func allowedSource(since date: Date) -> SourceApp? {
+        state.withLock { state in
+            guard !state.isPaused else { return nil }
+            let excluded = state.excluded
+            let recent = state.sources.apps(inFrontSince: date)
+            guard !recent.contains(where: { $0.id.map(excluded.contains) ?? false }) else { return nil }
+            return state.sources.current
+        }
+    }
+}

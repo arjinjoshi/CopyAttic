@@ -32,6 +32,13 @@ struct PreviewFile: Identifiable {
     var isMissing: Bool
 }
 
+extension SourceApp {
+    init?(_ app: NSRunningApplication?) {
+        guard let app else { return nil }
+        self.init(id: app.bundleIdentifier, name: app.localizedName)
+    }
+}
+
 enum ClipboardAccess { case allowed, asksEveryTime, denied }
 
 /// Everything the windows show, and every action they offer.
@@ -82,7 +89,8 @@ final class AppModel {
         self.store = store
         self.pasteboard = pasteboard
         let (events, eventSink) = AsyncStream.makeStream(of: ClipboardMonitor.Event.self)
-        monitor = ClipboardMonitor(pasteboard: pasteboard) { eventSink.yield($0) }
+        monitor = ClipboardMonitor(pasteboard: pasteboard, frontmost: { SourceApp(NSWorkspace.shared.frontmostApplication) },
+                                   onEvent: { eventSink.yield($0) })
         applyExclusions()
         Task { [weak self] in
             // One at a time, so quick copies are saved in the order they were made.
@@ -332,13 +340,13 @@ final class AppModel {
         }
         let queue = picks
         guard let first = queue.next else { return }
-        Task {
+        Task { [self] in
             do {
                 try await load(first)
                 oneByOne = queue
                 picks.clear()
                 closePanel()
-                pasteWatcher = PasteService.onPaste { [weak self] in self?.didPasteOne() }
+                pasteWatcher = PasteService.onPaste { [weak self = self] in self?.didPasteOne() }
             } catch {
                 report(error)
             }

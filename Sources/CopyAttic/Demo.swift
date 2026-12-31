@@ -9,8 +9,21 @@ enum Demo {
     static let pasteboard: NSPasteboard = CommandLine.arguments.contains("--real-clipboard")
         ? .general : NSPasteboard(name: .init("CopyAttic-Demo"))
 
+    /// Keeps the panel up while a test drives it from the background.
+    static let staysOpen = CommandLine.arguments.contains("--stay-open")
+
+    /// Lets a script open each window: scripts/demo-say.sh full
+    static func listen(_ action: @escaping @MainActor (String) -> Void) {
+        DistributedNotificationCenter.default().addObserver(forName: .init("CopyAttic.demo"), object: nil, queue: .main) { note in
+            guard let command = note.object as? String else { return }
+            MainActor.assumeIsolated { action(command) }
+        }
+    }
+
     static func prepare(_ model: AppModel, then begin: @escaping @MainActor () -> Void) {
         let arguments = CommandLine.arguments
+        // Tools that drive an app in the background only see regular apps.
+        if arguments.contains("--regular") { NSApp.setActivationPolicy(.regular) }
         if arguments.contains("--skip-welcome") { model.preferences.hasSeenWelcome = true }
         if arguments.contains("--show-welcome") { model.preferences.hasSeenWelcome = false }
         Task {

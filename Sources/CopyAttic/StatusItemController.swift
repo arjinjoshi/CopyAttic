@@ -48,14 +48,17 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
     }
 
+    func openList() {
+        if let button = item.button { panel.toggleCompact(under: button) }
+    }
+
     @objc private func clicked() {
-        guard let button = item.button else { return }
         let event = NSApp.currentEvent
         if event?.type == .rightMouseDown || event?.modifierFlags.contains(.control) == true {
             panel.close()
             showMenu()
         } else {
-            panel.toggleCompact(under: button)
+            openList()
         }
     }
 

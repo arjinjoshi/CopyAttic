@@ -40,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         schedulePruning()
         #if DEMO
         Demo.prepare(model) { [weak self] in self?.begin() }
+        Demo.listen { [weak self] in self?.follow($0) }
         #else
         begin()
         #endif
@@ -49,6 +50,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.start()
         if !preferences.hasSeenWelcome { showWelcome() }
     }
+
+    #if DEMO
+    private func follow(_ command: String) {
+        let words = command.split(separator: " ").map(String.init)
+        switch words.first {
+        case "full": panel.toggleFull()
+        case "compact": statusItem.openList()
+        case "close": panel.close()
+        case "welcome": showWelcome()
+        case "delete-all": confirmDeleteAll()
+        case "settings":
+            showSettings()
+            (settingsWindow?.contentViewController as? NSTabViewController)?.selectedTabViewItemIndex = words.count > 1 ? Int(words[1]) ?? 0 : 0
+        default: break
+        }
+    }
+    #endif
 
     private static var pasteboard: NSPasteboard {
         #if DEMO
@@ -72,14 +90,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func watchApps() {
-        func report(_ app: NSRunningApplication?) {
-            model.monitor.appBecameActive(SourceApp(id: app?.bundleIdentifier, name: app?.localizedName))
-        }
-        report(NSWorkspace.shared.frontmostApplication)
+        if let app = SourceApp(NSWorkspace.shared.frontmostApplication) { model.monitor.appBecameActive(app) }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { note in
-            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-            let source = SourceApp(id: app?.bundleIdentifier, name: app?.localizedName)
-            MainActor.assumeIsolated { self.model.monitor.appBecameActive(source) }
+            guard let app = SourceApp(note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication) else { return }
+            MainActor.assumeIsolated { self.model.monitor.appBecameActive(app) }
         }
     }
 

@@ -27,6 +27,12 @@ cp Resources/Info.plist "$APP/Contents/Info.plist"
 [[ -f Resources/AppIcon.icns ]] && cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 [[ -f LICENSE ]] && cp LICENSE "$APP/Contents/Resources/"
 plutil -replace CFBundleIdentifier -string "$ID" "$APP/Contents/Info.plist"
+plutil -replace CFBundleName -string "$NAME" "$APP/Contents/Info.plist"
+plutil -replace CFBundleDisplayName -string "$NAME" "$APP/Contents/Info.plist"
+if [[ "${1:-}" == demo ]]; then
+    # Tools that drive the demo for tests and recordings only find apps that aren't marked menu bar only.
+    plutil -replace LSUIElement -bool false "$APP/Contents/Info.plist"
+fi
 codesign --force --options runtime --entitlements Resources/CopyAttic.entitlements --sign - "$APP" 2>/dev/null
 codesign --verify --strict "$APP"
 echo "$APP  $(du -sh "$APP" | cut -f1)  $(lipo -archs "$APP/Contents/MacOS/CopyAttic")"

@@ -58,7 +58,7 @@ public final class ClipboardMonitor: @unchecked Sendable {
     private let margin = 0.3
     /// Apps can add the parts of one copy one after another: the text, then its styles, then a "private" mark.
     /// Waiting this long before reading gives them time to finish.
-    private let settling = 0.06
+    private let settling = 0.05
     /// Some apps empty the clipboard first and add the copy only when it is ready. After this long it counts as empty.
     private let emptyLimit = 5.0
     /// The copy being waited for, and when it was first seen.
@@ -81,7 +81,7 @@ public final class ClipboardMonitor: @unchecked Sendable {
             lastCount = pasteboard.changeCount
             lastCheck = Date()
             let timer = DispatchSource.makeTimerSource(queue: queue)
-            timer.schedule(deadline: .now() + interval, repeating: interval, leeway: .milliseconds(Int(interval * 200)))
+            timer.schedule(deadline: .now() + interval, repeating: interval, leeway: .milliseconds(10))
             timer.setEventHandler { [weak self] in self?.check() }
             timer.resume()
             self.timer = timer
@@ -109,7 +109,10 @@ public final class ClipboardMonitor: @unchecked Sendable {
             state.withLock { $0.sources.forget(before: since) }
             return
         }
-        if let app = DispatchQueue.main.sync(execute: { MainActor.assumeIsolated(frontmost) }) { appBecameActive(app) }
+        // Asked once per copy. The main thread can be busy, and waiting for it twice could miss the next copy.
+        if noticed?.count != count, let app = DispatchQueue.main.sync(execute: { MainActor.assumeIsolated(frontmost) }) {
+            appBecameActive(app)
+        }
 
         // Ruled out before reading, so an excluded app's copy never even enters memory.
         guard let source = allowedSource(since: since) else { return finish(count, started) }
@@ -138,7 +141,9 @@ public final class ClipboardMonitor: @unchecked Sendable {
     private func waitingTime(for count: Int, now: Date) -> Double {
         if let noticed, noticed.count == count { return now.timeIntervalSince(noticed.date) }
         noticed = (count, now)
-        queue.asyncAfter(deadline: .now() + settling + 0.005) { [weak self] in self?.check() }
+        // Counted from when the check began, so a wait for the main thread is not added on top.
+        let age = Date().timeIntervalSince(now)
+        queue.asyncAfter(deadline: .now() + max(0, settling - age) + 0.002) { [weak self] in self?.check() }
         return 0
     }
 

@@ -106,7 +106,8 @@ public final class ClipboardMonitor: @unchecked Sendable {
         let count = pasteboard.changeCount
         guard count != lastCount else {
             lastCheck = started
-            state.withLock { $0.sources.forget(before: since) }
+            // Kept well past the last check, because a copy may still be waiting for its final answer below.
+            state.withLock { $0.sources.forget(before: since.addingTimeInterval(-60)) }
             return
         }
         // Only the first look at a copy waits for the main thread. Waiting twice could miss the next copy.
@@ -124,6 +125,7 @@ public final class ClipboardMonitor: @unchecked Sendable {
         // Replaced during the read. Leaving `lastCount` alone makes the next check judge the new copy afresh.
         if case .changed = outcome { return }
         finish(count, started)
+        guard allowedSource(since: since) != nil else { return }
         // Asked again before anything is saved: macOS can still name the previous app for a moment after a switch, and
         // reading may have waited on a permission question. Nothing waits for the answer, so no later copy is missed.
         DispatchQueue.main.async { [self] in

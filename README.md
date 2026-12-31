@@ -10,9 +10,10 @@ Your Mac remembers one copy at a time. CopyAttic remembers all of them. Copy as 
 ## What it does
 
 - **Keeps** text, links, images and files
+- **Collects your screenshots** in their own tab, ready to copy and paste
 - **Finds** them again, even by the words inside a picture
 - **Pins** the ones you use all the time, so they never expire
-- **Cleans up** after 30 days. Choose 1, 7 or 90 days, your own number, or never
+- **Cleans up** after 30 days, and after 7 for screenshots. You can change both, or choose never
 - **Pastes** as plain text, joins several copies into one, or pastes them one by one with ⌘V
 - **Skips** copies that password managers mark as private, and any app you put on its list
 - **Pauses** for 15 minutes, an hour, or until you say so
@@ -21,12 +22,26 @@ Your Mac remembers one copy at a time. CopyAttic remembers all of them. Copy as 
 |---|---|
 | ![The history list open below its menu bar icon](docs/images/menu-bar.jpg) | ![Searching for a word finds a picture that contains it](docs/images/search-images.jpg) |
 
+## Screenshots
+
+![The Screenshots tab, with the newest screenshot selected and shown large on the right](docs/images/screenshots.jpg)
+
+Take a screenshot as you always do, with ⇧⌘3, ⇧⌘4 or ⇧⌘5. It shows up in the **Screenshots** tab by itself, and one click copies the whole picture.
+
+- The first time, click **Allow…** in the tab so CopyAttic may look in the folder where your Mac saves screenshots. Ones that go straight to the clipboard, like ⌃⇧⌘4, don't need this.
+- It appears once the small preview in the corner is gone, because that is when macOS saves the file. Swipe the preview to the right to skip the wait.
+- Only new screenshots are kept, taken while CopyAttic is running and not paused.
+- They are deleted after 7 days. In Settings › Screenshots you can choose 1, 7 or 15 days, 1 or 2 months, your own number, or never. **Clear Screenshots…** removes them all at once.
+- Your own files are never changed or deleted. Only CopyAttic's copy is.
+
 ## Install
 
-1. Download `CopyAttic-1.0.0.dmg` from [Releases](https://github.com/arjinjoshi/CopyAttic/releases/latest) and open it.
+1. Download `CopyAttic-1.1.0.dmg` from [Releases](https://github.com/arjinjoshi/CopyAttic/releases/latest) and open it.
 2. Drag CopyAttic to Applications.
 3. Open it. **macOS will say it can't check the app.** That is expected the first time, see below.
 4. Follow the welcome window. It asks for clipboard access first, because nothing can be saved without it.
+
+**Updating from an older version?** Quit CopyAttic, drag the new one to Applications and choose Replace. Your history stays.
 
 ### The warning the first time
 
@@ -41,7 +56,7 @@ These are [Apple's own steps](https://support.apple.com/guide/mac-help/open-a-ma
 Only do this for a copy you downloaded from this page. To make sure the file is the real one, compare its checksum with the one on the release page:
 
 ```bash
-shasum -a 256 ~/Downloads/CopyAttic-1.0.0.dmg
+shasum -a 256 ~/Downloads/CopyAttic-1.1.0.dmg
 ```
 
 If you'd rather not, you can [build it yourself](#build-it-yourself) from the code here.
@@ -68,6 +83,7 @@ Just start typing to search.
 | macOS asks about | What it is for | Needed? |
 |---|---|---|
 | Clipboard | Saving what you copy | Yes, on versions of macOS that ask |
+| Your screenshots folder | Noticing new screenshots. You choose it yourself, and CopyAttic can only read it | Optional |
 | Accessibility | Pasting for you when you click an item | Optional |
 | Input Monitoring | Noticing ⌘V while pasting one by one | Optional |
 

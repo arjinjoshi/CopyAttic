@@ -10,7 +10,7 @@ CopyAttic is free and open source under the [MIT licence](LICENSE). You may use 
 
 ## 2. What you save is your responsibility
 
-CopyAttic saves what you copy, and that can include private or confidential things. You decide what it saves, how long it is kept, and who can use your Mac. Please:
+CopyAttic saves what you copy and, if you allow it, the screenshots you take. That can include private or confidential things. You decide what it saves, how long it is kept, and who can use your Mac. Please:
 
 - only use it on a Mac you own or are allowed to install software on
 - follow the rules that apply to you, for example at work, about storing other people's information

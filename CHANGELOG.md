@@ -1,5 +1,13 @@
 # Changes
 
+## 1.1.0, 31 December 2026
+
+- new **Screenshots** tab: every new screenshot shows up there by itself, ready to copy and paste as a whole picture
+- screenshots have their own time limit: 7 days by default, or 1 or 15 days, 1 or 2 months, your own number, or never
+- **Clear Screenshots…** deletes them all at once. The files in your own folder are never touched
+- search finds the words inside screenshots too
+- deleting many things at once is faster in a large history
+
 ## 1.0.0, 31 December 2026
 
 The first version.

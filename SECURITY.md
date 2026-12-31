@@ -11,6 +11,7 @@ Fixes are made for the latest version only.
 - App Sandbox and Hardened Runtime are on, and there is no network permission
 - no code from other projects, only what comes with macOS
 - the history folder and its files can only be opened by your user account
+- the screenshots folder is opened only after you choose it, and only for reading. Just files that macOS itself marked as screenshots are read, and links are not followed
 - copies that apps mark as private are skipped, and the mark is checked both before and after reading
 - deleted data is overwritten in the database file
 - images are checked for size before they are opened, so a tiny file can't unpack into something huge

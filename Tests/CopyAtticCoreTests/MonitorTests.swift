@@ -125,6 +125,22 @@ import Testing
         #expect(recorder.all.isEmpty)
     }
 
+    /// macOS can still name the previous app for a moment after a switch, so the front app is asked for again
+    /// before anything is saved.
+    @Test func excludedAppNoticedLateIsStillExcluded() async {
+        let asked = OSAllocatedUnfairLock(initialState: 0)
+        let monitor = ClipboardMonitor(pasteboard: board, interval: 0.05, frontmost: {
+            let times = asked.withLock { $0 += 1; return $0 }
+            return times == 1 ? SourceApp(id: "notes", name: "Notes") : SourceApp(id: "vault", name: "Vault")
+        }, onEvent: { [recorder] in recorder.add($0) })
+        monitor.setExcluded(["vault"])
+        monitor.start()
+        await settle()
+        await copy("secret", monitor)
+        await settle()
+        #expect(recorder.all.isEmpty)
+    }
+
     /// Using one clipboard from two threads crashes, so this would take the whole test run down with it.
     @Test func writingWhileWatchingIsSafe() async throws {
         let monitor = await monitor()

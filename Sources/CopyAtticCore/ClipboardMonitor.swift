@@ -109,7 +109,7 @@ public final class ClipboardMonitor: @unchecked Sendable {
             state.withLock { $0.sources.forget(before: since) }
             return
         }
-        // Asked once per copy. The main thread can be busy, and waiting for it twice could miss the next copy.
+        // Only the first look at a copy waits for the main thread. Waiting twice could miss the next copy.
         if noticed?.count != count, let app = DispatchQueue.main.sync(execute: { MainActor.assumeIsolated(frontmost) }) {
             appBecameActive(app)
         }
@@ -124,16 +124,19 @@ public final class ClipboardMonitor: @unchecked Sendable {
         // Replaced during the read. Leaving `lastCount` alone makes the next check judge the new copy afresh.
         if case .changed = outcome { return }
         finish(count, started)
-        // Reading may have waited on a permission question, so pausing or switching apps meanwhile still counts.
-        guard allowedSource(since: since) != nil else { return }
-
-        switch outcome {
-        case .empty, .changed: break
-        case .skipped(let reason): onEvent(.skipped(reason))
-        case .draft(var draft):
-            draft.sourceID = source.id
-            draft.sourceName = source.name
-            onEvent(.copied(draft))
+        // Asked again before anything is saved: macOS can still name the previous app for a moment after a switch, and
+        // reading may have waited on a permission question. Nothing waits for the answer, so no later copy is missed.
+        DispatchQueue.main.async { [self] in
+            if let app = MainActor.assumeIsolated(frontmost) { appBecameActive(app) }
+            guard allowedSource(since: since) != nil else { return }
+            switch outcome {
+            case .empty, .changed: break
+            case .skipped(let reason): onEvent(.skipped(reason))
+            case .draft(var draft):
+                draft.sourceID = source.id
+                draft.sourceName = source.name
+                onEvent(.copied(draft))
+            }
         }
     }
 

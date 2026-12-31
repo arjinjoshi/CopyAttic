@@ -395,7 +395,8 @@ private func shot(_ byte: UInt8, from app: String? = nil) -> ClipDraft {
         func moment(_ name: String, _ written: Date) -> ScreenshotMoment { ScreenshotMoment(name: name, written: written, calendar: calendar) }
         let taken = date(14, 56, 32)
         for name in ["Screenshot 2026-12-13 at 2.56.32\u{202F}PM.png", "Screenshot 2026-12-13 at 2.56.32 PM (2).png",
-                     "Bildschirmfoto 2026-12-13 um 14.56.32.png", "Capture d\u{2019}\u{E9}cran 2026-12-13 \u{E0} 14.56.32.png"] {
+                     "Bildschirmfoto 2026-12-13 um 14.56.32.png", "Capture d\u{2019}\u{E9}cran 2026-12-13 \u{E0} 14.56.32.png",
+                     "\u{938}\u{94D}\u{915}\u{94D}\u{930}\u{93F}\u{928}\u{938}\u{91F} \u{968}\u{966}\u{968}\u{96C}-\u{967}\u{968}-\u{967}\u{969} \u{967}\u{96A}.\u{96B}\u{96C}.\u{969}\u{968}.png"] {
             let found = moment(name, taken + 6.4)
             #expect(found.date == taken, "\(name)")
             #expect(found.window == taken...taken + 1, "\(name)")
@@ -405,10 +406,10 @@ private func shot(_ byte: UInt8, from app: String? = nil) -> ClipDraft {
         #expect(moment("Screenshot 2026-12-13 at 12.00.05 PM.png", date(12, 0, 12)).date == date(12, 0, 5))
         // The preview went away just after midnight.
         #expect(moment("Screenshot 2026-12-13 at 11.59.58 PM.png", date(0, 0, 4, day: 14)).date == date(23, 59, 58))
-        // Without a believable time in the name, it could have been any moment shortly before.
+        // Without a believable time in the name, it could have been any moment since a preview may have opened.
         for name in ["Receipt.png", "Screenshot 2026-12-12 at 2.56.32 PM.png", "Shot 2026-99-99 at 99.99.99.png"] {
             #expect(moment(name, taken).date == taken, "\(name)")
-            #expect(moment(name, taken).window == taken - 15...taken, "\(name)")
+            #expect(moment(name, taken).window == taken - 3_600...taken, "\(name)")
         }
     }
 
@@ -428,5 +429,32 @@ private func shot(_ byte: UInt8, from app: String? = nil) -> ClipDraft {
         #expect(monitor.source(of: ScreenshotMoment(date: Date() + 5, window: Date() - 10...Date() + 5)) == nil)
         monitor.setPaused(true)
         #expect(monitor.source(of: moment(Date() + 5)) == nil)
+    }
+
+    @Test func aScreenshotThatCouldBeFromAPauseIsNotAllowed() {
+        let monitor = ClipboardMonitor(pasteboard: .withUniqueName(), frontmost: { nil }, onEvent: { _ in })
+        monitor.appBecameActive(SourceApp(id: "notes", name: "Notes"))
+        let undated = { ScreenshotMoment(name: "Receipt.png", written: Date()) }
+        #expect(monitor.source(of: undated()) != nil)
+        monitor.setPaused(false)
+        #expect(monitor.source(of: undated()) != nil, "Resuming without a pause changes nothing")
+        monitor.setPaused(true)
+        monitor.setPaused(false)
+        #expect(monitor.source(of: undated()) == nil)
+        #expect(monitor.source(of: ScreenshotMoment(date: Date() + 1, window: Date() + 1...Date() + 2)) != nil)
+    }
+
+    /// The preview can stay open for a long time before the file is written.
+    @Test func excludedAppsAreRememberedAsLongAsAPreviewCanStayOpen() async throws {
+        let monitor = ClipboardMonitor(pasteboard: .withUniqueName(), interval: 0.02, frontmost: { nil }, onEvent: { _ in })
+        monitor.setExcluded(["vault"])
+        let taken = Date() - 3_500
+        monitor.appBecameActive(SourceApp(id: "vault", name: "Vault"), at: taken - 60)
+        monitor.appBecameActive(SourceApp(id: "notes", name: "Notes"), at: taken + 60)
+        monitor.start()
+        // Long enough for several checks, which is when old entries are forgotten.
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(monitor.source(of: ScreenshotMoment(date: taken, window: taken...taken + 1)) == nil)
+        #expect(monitor.source(of: ScreenshotMoment(date: taken + 120, window: taken + 120...taken + 121))?.id == "notes")
     }
 }

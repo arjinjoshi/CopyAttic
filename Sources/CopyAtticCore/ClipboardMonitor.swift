@@ -54,6 +54,8 @@ public final class ClipboardMonitor: @unchecked Sendable {
         var sources = SourceHistory()
         var excluded: Set<String> = []
         var isPaused = false
+        /// When the last pause ended.
+        var resumed = Date.distantPast
     }
 
     private let state = OSAllocatedUnfairLock(initialState: State())
@@ -99,9 +101,15 @@ public final class ClipboardMonitor: @unchecked Sendable {
         }
     }
 
-    public func setPaused(_ paused: Bool) { state.withLock { $0.isPaused = paused } }
+    public func setPaused(_ paused: Bool) {
+        state.withLock { state in
+            if state.isPaused, !paused { state.resumed = Date() }
+            state.isPaused = paused
+        }
+    }
     public func setExcluded(_ ids: Set<String>) { state.withLock { $0.excluded = ids } }
-    public func appBecameActive(_ app: SourceApp) { state.withLock { $0.sources.activate(app, at: Date()) } }
+    public func appBecameActive(_ app: SourceApp) { appBecameActive(app, at: Date()) }
+    func appBecameActive(_ app: SourceApp, at date: Date) { state.withLock { $0.sources.activate(app, at: date) } }
 
     /// Runs `work` between two checks. macOS crashes an app that uses one clipboard from two threads at once, so
     /// everything in the app that touches the clipboard goes through here.
@@ -118,8 +126,8 @@ public final class ClipboardMonitor: @unchecked Sendable {
         guard count != lastCount else {
             lastCheck = started
             // Kept well past the last check, because a copy may still be waiting for its final answer below, and
-            // a screenshot can reach its folder minutes after it was taken.
-            state.withLock { $0.sources.forget(before: since.addingTimeInterval(-600)) }
+            // a screenshot can reach its folder long after it was taken.
+            state.withLock { $0.sources.forget(before: since.addingTimeInterval(-ScreenshotMoment.longestWait - 60)) }
             return
         }
         // Only the first look at a copy waits for the main thread. Waiting twice could miss the next copy.
@@ -154,10 +162,11 @@ public final class ClipboardMonitor: @unchecked Sendable {
         }
     }
 
-    /// The app to credit for a screenshot taken at this moment, or nil if it must not be kept.
+    /// The app to credit for a screenshot taken at this moment, or nil if it must not be kept. One that could have been
+    /// taken during a pause, or while an excluded app was in front, counts as if it was.
     public func source(of moment: ScreenshotMoment) -> SourceApp? {
         state.withLock { state in
-            guard !state.isPaused else { return nil }
+            guard !state.isPaused, moment.window.lowerBound >= state.resumed else { return nil }
             let around = state.sources.apps(inFrontFrom: moment.window.lowerBound.addingTimeInterval(-margin),
                                             to: moment.window.upperBound.addingTimeInterval(margin))
             guard !around.contains(where: { $0.id.map(state.excluded.contains) ?? false }) else { return nil }

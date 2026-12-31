@@ -6,6 +6,9 @@ import UniformTypeIdentifiers
 /// When a screenshot was taken. macOS shows a small preview first and only writes the file when that goes away, seconds
 /// or even minutes later. The exact time is in the name it gives the file.
 public struct ScreenshotMoment: Equatable, Sendable {
+    /// How long the preview can stay open, and so how far back anything about the moment has to be remembered.
+    static let longestWait = 3_600.0
+
     public let date: Date
     /// The screenshot was taken somewhere in here.
     let window: ClosedRange<Date>
@@ -19,7 +22,9 @@ public struct ScreenshotMoment: Equatable, Sendable {
         if let date = Self.date(in: name, before: written, calendar) {
             self.init(date: date, window: date...date + 1)
         } else {
-            self.init(date: written, window: written - 15...written)
+            // Dates can be switched off in these names. Then it could have been any moment since the preview may have
+            // opened, and it is only kept if nothing in all that time speaks against it.
+            self.init(date: written, window: written - Self.longestWait...written)
         }
     }
 
@@ -27,15 +32,15 @@ public struct ScreenshotMoment: Equatable, Sendable {
     /// possible hours the later one that still fits is taken.
     private static func date(in name: String, before written: Date, _ calendar: Calendar) -> Date? {
         guard let match = name.firstMatch(of: /(\d{4})-(\d{2})-(\d{2})\D+(\d{1,2})\.(\d{2})\.(\d{2})/) else { return nil }
-        let numbers = [match.1, match.2, match.3, match.4, match.5, match.6].compactMap { Int($0) }
-        guard numbers.count == 6 else { return nil }
+        // Digits come in many scripts, ०१२ as well as 012, and `Int` only reads the last.
+        let numbers = [match.1, match.2, match.3, match.4, match.5, match.6].map { $0.reduce(0) { $0 * 10 + ($1.wholeNumberValue ?? 0) } }
         return [numbers[3] % 12, numbers[3] % 12 + 12].compactMap { hour in
             var parts = DateComponents(year: numbers[0], month: numbers[1], day: numbers[2], hour: hour, minute: numbers[4], second: numbers[5])
             parts.calendar = calendar
             return parts.isValidDate ? calendar.date(from: parts) : nil
         }
         // Anything over an hour is more likely a name someone chose than a preview left open.
-        .filter { $0 <= written + 2 && written.timeIntervalSince($0) < 3_600 }.max()
+        .filter { $0 <= written + 2 && written.timeIntervalSince($0) < longestWait }.max()
     }
 }
 

@@ -29,8 +29,11 @@ final class Preferences {
         shortcut = Self.load("shortcut", defaults) ?? .standard
         pastesOnClick = defaults.bool(forKey: "pastesOnClick")
         alwaysPlainText = defaults.bool(forKey: "alwaysPlainText")
-        savesImages = defaults.object(forKey: "savesImages") as? Bool ?? true
-        savesScreenshots = defaults.object(forKey: "savesScreenshots") as? Bool ?? true
+        let savesImages = defaults.object(forKey: "savesImages") as? Bool ?? true
+        self.savesImages = savesImages
+        // Whoever had switched off saving images before there was a setting for screenshots doesn't want those either.
+        if defaults.object(forKey: "savesScreenshots") == nil { defaults.set(savesImages, forKey: "savesScreenshots") }
+        savesScreenshots = defaults.bool(forKey: "savesScreenshots")
         screenshotRetention = (defaults.object(forKey: "screenshotRetentionDays") as? Int).map(Retention.init) ?? .screenshotStandard
         screenshotFolder = defaults.data(forKey: "screenshotFolder")
         excludedApps = Self.load("excludedApps", defaults) ?? Self.passwordApps

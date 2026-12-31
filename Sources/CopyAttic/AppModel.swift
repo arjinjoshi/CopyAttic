@@ -49,7 +49,7 @@ final class AppModel {
 
     let preferences: Preferences
     @ObservationIgnored let store: HistoryStore
-    @ObservationIgnored let pasteboard: NSPasteboard
+    @ObservationIgnored private let isRealClipboard: Bool
     @ObservationIgnored private(set) var monitor: ClipboardMonitor!
 
     private(set) var items: [ClipItem] = []
@@ -90,7 +90,7 @@ final class AppModel {
     init(preferences: Preferences, store: HistoryStore, pasteboard: NSPasteboard) {
         self.preferences = preferences
         self.store = store
-        self.pasteboard = pasteboard
+        isRealClipboard = pasteboard.name == .general
         let (events, eventSink) = AsyncStream.makeStream(of: ClipboardMonitor.Event.self)
         monitor = ClipboardMonitor(pasteboard: pasteboard, frontmost: {
             #if DEMO
@@ -177,13 +177,32 @@ final class AppModel {
     }
 
     func refreshAccess(readFailed: Bool = false) {
-        guard pasteboard.name == .general, #available(macOS 15.4, *) else { return access = .allowed }
-        switch pasteboard.accessBehavior {
-        case .alwaysAllow: access = .allowed
-        case .alwaysDeny: access = .denied
-        case .ask: access = .asksEveryTime
-        default: access = readFailed ? .denied : .allowed
+        guard isRealClipboard, #available(macOS 15.4, *) else { return access = .allowed }
+        Task {
+            guard let behavior = try? await monitor.perform({ $0.accessBehavior }) else { return }
+            access = switch behavior {
+            case .alwaysAllow: .allowed
+            case .alwaysDeny: .denied
+            case .ask: .asksEveryTime
+            default: readFailed ? .denied : .allowed
+            }
         }
+    }
+
+    /// For text the user copies or pastes inside CopyAttic's own fields.
+    func copyText(_ text: String) {
+        Task {
+            try? await monitor.perform { pasteboard in
+                pasteboard.clearContents()
+                pasteboard.setString(text, forType: .string)
+            }
+        }
+    }
+
+    func clipboardText() async -> String? { try? await monitor.perform { $0.string(forType: .string) } }
+
+    private func write(_ payloads: [ClipPayload], plainTextOnly: Bool) async throws {
+        try await monitor.perform { try PasteboardWriter.write(payloads, plainTextOnly: plainTextOnly, to: $0) }
     }
 
     // MARK: Showing
@@ -290,11 +309,12 @@ final class AppModel {
                 content = image.map { .image(NSImage(cgImage: $0, size: .zero)) }
             case .file:
                 content = .files(payload.files.enumerated().map { index, file in
-                    let url = PasteboardWriter.locate(file)
-                    let folder = (url ?? URL(filePath: file.path)).deletingLastPathComponent().path
-                    return PreviewFile(id: index, name: url?.lastPathComponent ?? file.name,
-                                       folder: (folder as NSString).abbreviatingWithTildeInPath,
-                                       icon: Icons.file(named: file.name, at: url), isMissing: url == nil)
+                    PasteboardWriter.withFile(file) { url in
+                        let folder = (url ?? URL(filePath: file.path)).deletingLastPathComponent().path
+                        return PreviewFile(id: index, name: url?.lastPathComponent ?? file.name,
+                                           folder: (folder as NSString).abbreviatingWithTildeInPath,
+                                           icon: Icons.file(named: file.name, at: url), isMissing: url == nil)
+                    }
                 })
             }
             guard !Task.isCancelled, let content else { return }
@@ -315,7 +335,7 @@ final class AppModel {
                     payload = ClipPayload(kind: .text, text: words)
                 }
                 let isText = payload.kind == .text || payload.kind == .link
-                try PasteboardWriter.write([payload], plainTextOnly: plainText || (isText && preferences.alwaysPlainText), to: pasteboard)
+                try await write([payload], plainTextOnly: plainText || (isText && preferences.alwaysPlainText))
                 try await store.touch(id)
                 finishCopy(of: id)
             } catch {
@@ -331,7 +351,7 @@ final class AppModel {
             do {
                 var payloads: [ClipPayload] = []
                 for id in ids { if let payload = try await store.payload(for: id) { payloads.append(payload) } }
-                try PasteboardWriter.write(payloads, plainTextOnly: preferences.alwaysPlainText, to: pasteboard)
+                try await write(payloads, plainTextOnly: preferences.alwaysPlainText)
                 finishCopy(of: nil)
             } catch {
                 report(error)
@@ -406,8 +426,7 @@ final class AppModel {
 
     private func load(_ id: Int64) async throws {
         guard let payload = try await store.payload(for: id) else { return }
-        try PasteboardWriter.write([payload], plainTextOnly: preferences.alwaysPlainText && payload.kind != .image && payload.kind != .file,
-                                   to: pasteboard)
+        try await write([payload], plainTextOnly: preferences.alwaysPlainText && payload.kind != .image && payload.kind != .file)
     }
 
     // MARK: Managing

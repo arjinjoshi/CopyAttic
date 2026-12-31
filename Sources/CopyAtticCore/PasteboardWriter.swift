@@ -21,8 +21,12 @@ public enum PasteboardWriter {
     public static func write(_ payloads: [ClipPayload], plainTextOnly: Bool = false, to pasteboard: NSPasteboard) throws {
         guard let first = payloads.first else { throw WriteError.nothingToCopy }
         var objects: [NSPasteboardWriting] = []
+        // Access has to last until the clipboard has the files, or the app being pasted into can't open them.
+        var opened: [OpenedFile] = []
+        defer { opened.forEach { $0.close() } }
         if payloads.allSatisfy({ $0.kind == .file }) {
-            let urls = try locate(payloads.flatMap(\.files))
+            opened = try open(payloads.flatMap(\.files))
+            let urls = opened.map(\.url)
             objects = plainTextOnly ? [textItem(urls.map(\.path).joined(separator: "\n"))] : urls.map { $0 as NSURL }
         } else if payloads.allSatisfy({ $0.kind == .image }) {
             objects = payloads.compactMap { $0.image.flatMap(imageItem) }
@@ -60,27 +64,45 @@ public enum PasteboardWriter {
         return item
     }
 
-    private static func locate(_ files: [FileReference]) throws -> [URL] {
-        var found: [URL] = []
+    /// A file this app may read until `close` is called. macOS only hands out a limited number of these.
+    private struct OpenedFile {
+        let url: URL
+        let hasAccess: Bool
+        func close() { if hasAccess { url.stopAccessingSecurityScopedResource() } }
+    }
+
+    private static func open(_ files: [FileReference]) throws -> [OpenedFile] {
+        var found: [OpenedFile] = []
         var missing: [String] = []
         for file in files {
-            if let url = locate(file) { found.append(url) } else { missing.append(file.name) }
+            if let opened = open(file) { found.append(opened) } else { missing.append(file.name) }
         }
-        guard missing.isEmpty else { throw WriteError.missingFiles(missing) }
+        guard missing.isEmpty else {
+            found.forEach { $0.close() }
+            throw WriteError.missingFiles(missing)
+        }
         return found
     }
 
     /// Follows the file if it was renamed or moved. A file in the Trash counts as gone.
-    public static func locate(_ file: FileReference) -> URL? {
-        var candidates: [URL] = []
+    private static func open(_ file: FileReference) -> OpenedFile? {
+        var candidates: [OpenedFile] = []
         if let bookmark = file.bookmark {
             var stale = false
             if let url = try? URL(resolvingBookmarkData: bookmark, options: [.withSecurityScope, .withoutUI], bookmarkDataIsStale: &stale) {
-                _ = url.startAccessingSecurityScopedResource()
-                candidates.append(url)
+                candidates.append(OpenedFile(url: url, hasAccess: url.startAccessingSecurityScopedResource()))
             }
         }
-        candidates.append(URL(filePath: file.path))
-        return candidates.first { !$0.pathComponents.contains(".Trash") && FileManager.default.fileExists(atPath: $0.path) }
+        candidates.append(OpenedFile(url: URL(filePath: file.path), hasAccess: false))
+        let found = candidates.first { !$0.url.pathComponents.contains(".Trash") && FileManager.default.fileExists(atPath: $0.url.path) }
+        candidates.filter { $0.url != found?.url }.forEach { $0.close() }
+        return found
+    }
+
+    /// Runs `work` with the file where it is now, or with nil if it is gone.
+    public static func withFile<Result>(_ file: FileReference, _ work: (URL?) -> Result) -> Result {
+        let opened = open(file)
+        defer { opened?.close() }
+        return work(opened?.url)
     }
 }

@@ -61,7 +61,8 @@ public final class ClipboardMonitor: @unchecked Sendable {
     private let settling = 0.06
     /// Some apps empty the clipboard first and add the copy only when it is ready. After this long it counts as empty.
     private let emptyLimit = 5.0
-    private var emptySince: (count: Int, date: Date)?
+    /// The copy being waited for, and when it was first seen.
+    private var noticed: (count: Int, date: Date)?
     private let frontmost: @MainActor @Sendable () -> SourceApp?
     private let onEvent: @Sendable (Event) -> Void
 
@@ -91,6 +92,14 @@ public final class ClipboardMonitor: @unchecked Sendable {
     public func setExcluded(_ ids: Set<String>) { state.withLock { $0.excluded = ids } }
     public func appBecameActive(_ app: SourceApp) { state.withLock { $0.sources.activate(app, at: Date()) } }
 
+    /// Runs `work` between two checks. macOS crashes an app that uses one clipboard from two threads at once, so
+    /// everything in the app that touches the clipboard goes through here.
+    public func perform<Value: Sendable>(_ work: @escaping @Sendable (NSPasteboard) throws -> Value) async throws -> Value {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async { [self] in continuation.resume(with: Result { try work(pasteboard) }) }
+        }
+    }
+
     /// Reads once so macOS shows its permission question while the welcome screen explains it.
     public func askForAccess(then finished: @escaping @Sendable () -> Void) {
         queue.async { [self] in
@@ -112,10 +121,11 @@ public final class ClipboardMonitor: @unchecked Sendable {
 
         // Ruled out before reading, so an excluded app's copy never even enters memory.
         guard let source = allowedSource(since: since) else { return finish(count, started) }
-        Thread.sleep(forTimeInterval: settling)
+        // Returning without finishing means a later check looks at the same copy again.
+        let age = waitingTime(for: count, now: started)
+        guard age >= settling else { return }
         let outcome = autoreleasepool { PasteboardReader.read(pasteboard, expecting: count) }
-        // Not finishing means the next check looks at the same copy again.
-        if case .empty = outcome, isWaiting(for: count, now: started) { return }
+        if case .empty = outcome, age < emptyLimit { return }
         // Replaced during the read. Leaving `lastCount` alone makes the next check judge the new copy afresh.
         if case .changed = outcome { return }
         finish(count, started)
@@ -132,15 +142,18 @@ public final class ClipboardMonitor: @unchecked Sendable {
         }
     }
 
-    private func isWaiting(for count: Int, now: Date) -> Bool {
-        if emptySince?.count != count { emptySince = (count, now) }
-        return now.timeIntervalSince(emptySince?.date ?? now) < emptyLimit
+    /// How long ago this copy was first seen. The first time, an extra check is planned for when it should be complete.
+    private func waitingTime(for count: Int, now: Date) -> Double {
+        if let noticed, noticed.count == count { return now.timeIntervalSince(noticed.date) }
+        noticed = (count, now)
+        queue.asyncAfter(deadline: .now() + settling + 0.005) { [weak self] in self?.check() }
+        return 0
     }
 
     private func finish(_ count: Int, _ date: Date) {
         lastCount = count
         lastCheck = date
-        emptySince = nil
+        noticed = nil
     }
 
     /// The app to credit, or nil if copies must not be kept right now. Copies made while paused are passed over for good.

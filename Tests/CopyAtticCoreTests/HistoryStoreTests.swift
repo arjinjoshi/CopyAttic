@@ -204,6 +204,10 @@ let start = Date(timeIntervalSince1970: 1_800_000_000)
         }
     }
 
+    @Test func backupsLeaveTheHistoryOut() throws {
+        #expect(try URL(filePath: directory.path).resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+    }
+
     @Test func tenThousandItemsStayFast() async throws {
         for index in 0..<10_000 {
             try await store.add(text("Note \(index) " + String(repeating: "lorem ipsum dolor ", count: 20)), now: start + Double(index))

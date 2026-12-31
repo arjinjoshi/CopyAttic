@@ -304,7 +304,7 @@ struct DemoTour {
         for _ in 0..<2 { key(125); await rest(0.4) }
         key(36, "\r")
         await rest(0.9)
-        stage.note?.lines[1] = Demo.pasteboard.string(forType: .string) ?? ""
+        stage.note?.lines[1] = await model.clipboardText() ?? ""
         await rest(0.8)
     }
 
@@ -351,7 +351,7 @@ struct DemoTour {
         await rest(0.3)
         await click(757, 545)
         await rest(0.8)
-        let joined = (Demo.pasteboard.string(forType: .string) ?? "").split(separator: "\n").map(String.init)
+        let joined = (await model.clipboardText() ?? "").split(separator: "\n").map(String.init)
         stage.note?.lines = ["Hi Maya,"] + joined
         await rest(1.4)
     }
@@ -411,8 +411,7 @@ struct DemoTour {
 
     private func copyFromNote(_ line: String) {
         Demo.source = TextTools.webLink(in: line) == nil ? SourceApp(id: "com.apple.TextEdit", name: "TextEdit") : SourceApp(id: "com.apple.Safari", name: "Safari")
-        Demo.pasteboard.clearContents()
-        Demo.pasteboard.setString(line, forType: .string)
+        model.copyText(line)
     }
 
     private func clickIcon() async {

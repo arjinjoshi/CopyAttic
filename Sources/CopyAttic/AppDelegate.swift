@@ -202,6 +202,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    // The usual text commands would use the clipboard at the same moment as the monitor, which macOS doesn't allow.
+    private var editor: NSTextView? { NSApp.keyWindow?.firstResponder as? NSTextView }
+
+    @objc private func cutText() {
+        copyText()
+        if let editor, editor.selectedRange().length > 0 { editor.insertText("", replacementRange: editor.selectedRange()) }
+    }
+
+    @objc private func copyText() {
+        guard let editor, editor.selectedRange().length > 0 else { return }
+        model.copyText((editor.string as NSString).substring(with: editor.selectedRange()))
+    }
+
+    @objc private func pasteText() {
+        guard let editor else { return }
+        Task {
+            guard let text = await model.clipboardText() else { return }
+            // Every field in the app holds a single line.
+            editor.insertText(text.components(separatedBy: .newlines).joined(separator: " "), replacementRange: editor.selectedRange())
+        }
+    }
+
     /// Without a main menu, ⌘C, ⌘V and ⌘A would not work in the search field.
     private func makeMenu() -> NSMenu {
         let main = NSMenu()
@@ -209,9 +231,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         app.addItem(withTitle: "Quit CopyAttic", action: #selector(NSApplication.terminate), keyEquivalent: "q")
         let edit = NSMenu(title: "Edit")
         edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
-        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut), keyEquivalent: "x")
-        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste), keyEquivalent: "v")
+        for (title, action, key) in [("Cut", #selector(cutText), "x"), ("Copy", #selector(copyText), "c"), ("Paste", #selector(pasteText), "v")] {
+            edit.addItem(withTitle: title, action: action, keyEquivalent: key).target = self
+        }
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll), keyEquivalent: "a")
         let window = NSMenu(title: "Window")
         window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose), keyEquivalent: "w")

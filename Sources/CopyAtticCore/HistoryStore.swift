@@ -15,6 +15,11 @@ public actor HistoryStore {
     public init(directory: URL) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
+        // A backup would keep copies long after they were deleted here.
+        var folder = directory
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? folder.setResourceValues(values)
         fileURL = directory.appending(path: "History.sqlite")
         do {
             database = try Self.open(fileURL)

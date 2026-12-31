@@ -22,9 +22,12 @@ import Testing
     private let notes = SourceApp(id: "notes", name: "Notes")
     private let vault = SourceApp(id: "vault", name: "Vault")
 
-    private func copy(_ string: String) {
-        board.clearContents()
-        board.setString(string, forType: .string)
+    /// Other apps copy from their own process. Inside this one, the clipboard may only be used on the monitor's queue.
+    private func copy(_ string: String, _ monitor: ClipboardMonitor) async {
+        try? await monitor.perform { board in
+            board.clearContents()
+            board.setString(string, forType: .string)
+        }
     }
 
     private func settle() async { try? await Task.sleep(for: .milliseconds(180)) }
@@ -34,7 +37,7 @@ import Testing
         let monitor = ClipboardMonitor(pasteboard: board, interval: 0.05, frontmost: { nil }, onEvent: { recorder.add($0) })
         monitor.setExcluded(["vault"])
         monitor.appBecameActive(notes)
-        copy("already there")
+        await copy("already there", monitor)
         monitor.start()
         await settle()
         return monitor
@@ -43,7 +46,7 @@ import Testing
     @Test func keepsCopiesInOrderAndIgnoresWhatWasThereBefore() async {
         let monitor = await monitor()
         for word in ["one", "two", "three"] {
-            copy(word)
+            await copy(word, monitor)
             await settle()
         }
         #expect(recorder.all == ["one from Notes", "two from Notes", "three from Notes"])
@@ -53,9 +56,9 @@ import Testing
     /// Many apps empty the clipboard first and only add the copy once it is ready.
     @Test func slowCopiesAreNotLost() async {
         let monitor = await monitor()
-        board.clearContents()
+        _ = try? await monitor.perform { $0.clearContents() }
         try? await Task.sleep(for: .milliseconds(400))
-        board.setString("worth the wait", forType: .string)
+        _ = try? await monitor.perform { $0.setString("worth the wait", forType: .string) }
         await settle()
         await settle()
         #expect(recorder.all == ["worth the wait from Notes"])
@@ -65,9 +68,9 @@ import Testing
     @Test func privateMarkAddedJustAfterTheTextStillCounts() async {
         let monitor = await monitor()
         for number in 1...12 {
-            copy("secret \(number)")
+            await copy("secret \(number)", monitor)
             try? await Task.sleep(for: .milliseconds(15))
-            board.setString("", forType: .init("org.nspasteboard.ConcealedType"))
+            _ = try? await monitor.perform { $0.setString("", forType: .init("org.nspasteboard.ConcealedType")) }
             // Uneven on purpose, so the copies land at different points between two checks.
             try? await Task.sleep(for: .milliseconds(170 + number * 7))
         }
@@ -78,11 +81,11 @@ import Testing
     @Test func pausedCopiesAreNeverPickedUpLater() async {
         let monitor = await monitor()
         monitor.setPaused(true)
-        copy("private")
+        await copy("private", monitor)
         await settle()
         monitor.setPaused(false)
         await settle()
-        copy("public")
+        await copy("public", monitor)
         await settle()
         #expect(recorder.all == ["public from Notes"])
     }
@@ -90,7 +93,7 @@ import Testing
     @Test func excludedAppsStayExcludedHoweverFastTheUserSwitches() async {
         let monitor = await monitor()
         monitor.appBecameActive(vault)
-        copy("secret one")
+        await copy("secret one", monitor)
         await settle()
         #expect(recorder.all.isEmpty)
 
@@ -98,13 +101,13 @@ import Testing
         monitor.appBecameActive(notes)
         try? await Task.sleep(for: .milliseconds(500))
         monitor.appBecameActive(vault)
-        copy("secret two")
+        await copy("secret two", monitor)
         for name in ["a", "b", "c"] { monitor.appBecameActive(SourceApp(id: name, name: name)) }
         await settle()
         #expect(recorder.all.isEmpty)
 
         try? await Task.sleep(for: .milliseconds(500))
-        copy("fine")
+        await copy("fine", monitor)
         await settle()
         #expect(recorder.all == ["fine from c"])
     }
@@ -117,9 +120,25 @@ import Testing
         monitor.appBecameActive(notes)
         monitor.start()
         await settle()
-        copy("secret")
+        await copy("secret", monitor)
         await settle()
         #expect(recorder.all.isEmpty)
+    }
+
+    /// Using one clipboard from two threads crashes, so this would take the whole test run down with it.
+    @Test func writingWhileWatchingIsSafe() async throws {
+        let monitor = await monitor()
+        await withTaskGroup(of: Void.self) { group in
+            for number in 0..<400 {
+                group.addTask {
+                    try? await monitor.perform { try PasteboardWriter.write([ClipPayload(kind: .text, text: "item \(number)")], to: $0) }
+                    _ = try? await monitor.perform { $0.string(forType: .string) }
+                }
+            }
+        }
+        await settle()
+        // Everything written here is the app's own work, so none of it counts as a new copy.
+        #expect(recorder.all.allSatisfy { $0 == "skipped ownCopy" })
     }
 
     @Test func historyKnowsEveryAppSinceTheLastCheck() {

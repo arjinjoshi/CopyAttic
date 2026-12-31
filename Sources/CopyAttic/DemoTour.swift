@@ -9,17 +9,30 @@ import SwiftUI
 final class DemoStage {
     static let shared = DemoStage()
 
-    enum Shape: String { case wide, tall }
+    enum Shape: String { case wide, tall, mac }
     private(set) var frame: NSRect?
     var showsBar = true
     var barIcon = Icons.menuBar()
     var note: Note?
+    var chat: Chat?
+    /// Shows the clock and the other icons in the narrow stage too, so its bar reads as a menu bar.
+    var showsStatus = false
 
     struct Note {
         var title: String
         var lines: [String]
         var selected: Int?
         var hasCaret = false
+        /// How much of the selected line is marked, from 0 to 1.
+        var marked = 1.0
+    }
+
+    struct Chat {
+        var name: String
+        var question: String
+        var draft = ""
+        var hasCaret = false
+        var sent: String?
     }
 
     @ObservationIgnored private var backdrop: NSWindow?
@@ -28,12 +41,18 @@ final class DemoStage {
 
     static let barHeight = 30.0
     /// Where the icon sits in the drawn menu bar, measured from the left edge of the stage.
-    var iconX: Double { guard let frame else { return 0 }; return frame.width > 1_000 ? frame.width - 400 : frame.width / 2 }
+    var iconX: Double { guard let frame else { return 0 }; return frame.width > 1_000 ? frame.width - 400 : frame.width > 600 ? frame.width - 360 : frame.width / 2 }
+
+    var isTall: Bool { (frame?.width ?? 0) < 1_000 }
 
     func open(_ shape: Shape) {
         close()
         guard let screen = NSScreen.screens.first?.frame else { return }
-        let size = shape == .wide ? NSSize(width: 1_440, height: 810) : NSSize(width: 540, height: 960)
+        let size = switch shape {
+        case .wide: NSSize(width: 1_440, height: 810)
+        case .tall: NSSize(width: 540, height: 960)
+        case .mac: NSSize(width: 960, height: 620)
+        }
         let frame = NSRect(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2, width: size.width, height: size.height).integral
         self.frame = frame
         // Behind every ordinary window. The recorder only sees this app, so nothing in front of it shows up.
@@ -45,7 +64,8 @@ final class DemoStage {
 
     func close() {
         [backdrop, overlay].forEach { $0?.orderOut(nil) }
-        (backdrop, overlay, frame, note) = (nil, nil, nil, nil)
+        (backdrop, overlay, frame, note, chat) = (nil, nil, nil, nil, nil)
+        showsStatus = false
     }
 
     private func window(_ frame: NSRect, level: NSWindow.Level, content: NSView) -> NSWindow {
@@ -95,14 +115,16 @@ final class PointerView: NSView {
         CATransaction.commit()
     }
 
-    func glide(to point: NSPoint) async {
+    static func time(for distance: Double) -> Double { min(0.95, 0.32 + distance / 1_100) }
+
+    func glide(to point: NSPoint, straight: Bool = false) async {
         let start = spot
         let distance = hypot(point.x - start.x, point.y - start.y)
         guard distance > 1 else { return }
-        let duration = min(0.95, 0.32 + distance / 1_100)
+        let duration = Self.time(for: distance)
         let path = CGMutablePath()
         path.move(to: start)
-        let bend = min(distance * 0.12, 46)
+        let bend = straight ? 0 : min(distance * 0.12, 46)
         path.addQuadCurve(to: point, control: CGPoint(x: (start.x + point.x) / 2 + (point.y - start.y) / distance * bend,
                                                       y: (start.y + point.y) / 2 - (point.x - start.x) / distance * bend))
         let move = CAKeyframeAnimation(keyPath: "position")
@@ -143,7 +165,11 @@ private struct StageView: View {
         ZStack(alignment: .top) {
             Backdrop()
             if stage.showsBar { bar }
-            if let note = stage.note { NoteView(note: note).padding(.top, 86).padding(.leading, 90).frame(maxWidth: .infinity, alignment: .leading) }
+            if let note = stage.note {
+                NoteView(note: note, isTall: stage.isTall).padding(.top, stage.isTall ? 62 : 86).padding(.leading, stage.isTall ? 40 : 90)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if let chat = stage.chat { ChatView(chat: chat).padding(.top, 62).padding(.leading, 40).frame(maxWidth: .infinity, alignment: .leading) }
         }
         .environment(\.colorScheme, .dark)
         .clipped()
@@ -161,7 +187,7 @@ private struct StageView: View {
             }
             .font(.system(size: 13, weight: .medium))
             .frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 16)
-            .opacity(stage.iconX > 600 ? 1 : 0)
+            .opacity(stage.iconX > 600 || stage.showsStatus ? 1 : 0)
         }
         .foregroundStyle(.white)
         .frame(height: DemoStage.barHeight)
@@ -203,6 +229,7 @@ private struct Backdrop: View {
 /// Stands in for whatever app someone is copying from or pasting into.
 private struct NoteView: View {
     let note: DemoStage.Note
+    var isTall = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -214,24 +241,73 @@ private struct NoteView: View {
                 Color.clear.frame(width: 52, height: 1)
             }
             .padding(.horizontal, 14).frame(height: 40).background(Color(white: 0.93))
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: isTall ? 16 : 12) {
                 ForEach(Array(note.lines.enumerated()), id: \.offset) { index, line in
                     HStack(alignment: .bottom, spacing: 1) {
                         Text(line.isEmpty ? " " : line).lineLimit(1)
                             .padding(.horizontal, 3).padding(.vertical, 1)
-                            .background(note.selected == index ? Color(red: 0.70, green: 0.84, blue: 1) : .clear)
+                            .background(alignment: .leading) {
+                                GeometryReader { space in
+                                    Color(red: 0.70, green: 0.84, blue: 1).frame(width: space.size.width * note.marked).opacity(note.selected == index ? 1 : 0)
+                                }
+                            }
                         if note.hasCaret, index == note.lines.count - 1 { Rectangle().fill(.black).frame(width: 1.5, height: 20) }
                     }
                 }
             }
-            .font(.system(size: 17)).foregroundStyle(.black.opacity(0.85))
+            .font(.system(size: isTall ? 23 : 17)).foregroundStyle(.black.opacity(0.85))
             .padding(20)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(.white)
         }
-        .frame(width: 520, height: 330)
+        .frame(width: isTall ? 460 : 520, height: isTall ? 236 : 330)
         .clipShape(.rect(cornerRadius: 12))
         .shadow(color: .black.opacity(0.35), radius: 24, y: 14)
+    }
+}
+
+/// Stands in for a chat, to show where a copy ends up.
+private struct ChatView: View {
+    let chat: DemoStage.Chat
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                ForEach([Color(red: 1, green: 0.37, blue: 0.35), Color(red: 1, green: 0.74, blue: 0.2), Color(red: 0.2, green: 0.78, blue: 0.3)], id: \.self) { Circle().fill($0).frame(width: 12) }
+                Spacer()
+                Text(chat.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(.black.opacity(0.7))
+                Spacer()
+                Color.clear.frame(width: 52, height: 1)
+            }
+            .padding(.horizontal, 14).frame(height: 40).background(Color(white: 0.93))
+            VStack(spacing: 14) {
+                bubble(chat.question, Color(white: 0.90), .black.opacity(0.85)).frame(maxWidth: .infinity, alignment: .leading)
+                if let sent = chat.sent {
+                    bubble(sent, Color(red: 0.36, green: 0.20, blue: 0.48), .white).frame(maxWidth: .infinity, alignment: .trailing)
+                        .transition(.scale(scale: 0.7, anchor: .bottomTrailing).combined(with: .opacity).combined(with: .offset(y: 46)))
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(18)
+            HStack(spacing: 1) {
+                Text(chat.draft).lineLimit(1)
+                if chat.hasCaret { Rectangle().fill(.black).frame(width: 2, height: 25) }
+                Spacer(minLength: 0)
+            }
+            .font(.system(size: 22)).foregroundStyle(.black.opacity(0.88))
+            .padding(.horizontal, 18).frame(height: 50)
+            .overlay { Capsule().strokeBorder(.black.opacity(chat.hasCaret ? 0.42 : 0.2), lineWidth: 1.5) }
+            .padding([.horizontal, .bottom], 16)
+        }
+        .frame(width: 460, height: 300)
+        .background(.white)
+        .clipShape(.rect(cornerRadius: 12))
+        .shadow(color: .black.opacity(0.35), radius: 24, y: 14)
+    }
+
+    private func bubble(_ text: String, _ fill: Color, _ ink: Color) -> some View {
+        Text(text).font(.system(size: 22)).foregroundStyle(ink).lineLimit(1)
+            .padding(.horizontal, 18).padding(.vertical, 11).background(fill, in: .rect(cornerRadius: 22))
     }
 }
 
@@ -265,9 +341,12 @@ struct DemoTour {
         case "delete": await deleteAll()
         case "glass": await glass()
         case "welcome": await welcome()
+        case "permission", "mac-permission": await permission()
+        case "mac-flow": await tallFlow(withShortcut: true)
         case "tall-menu": await menu()
         case "tall-search": await tallSearch()
         case "tall-pin": await tallPin()
+        case "tall-flow": await tallFlow()
         default: break
         }
         await rest(1)
@@ -414,6 +493,22 @@ struct DemoTour {
         await rest(0.6)
     }
 
+    /// The setup screen up to the moment macOS asks its own question. That pop-up belongs to macOS, so it isn't in the film.
+    private func permission() async {
+        guard let welcome = showWelcome(), let frame = stage.frame else { return }
+        welcome.setFrameOrigin(NSPoint(x: frame.midX - welcome.frame.width / 2, y: frame.midY - welcome.frame.height / 2 - 12))
+        await rest(1)
+        for button in [NSPoint(x: welcome.frame.width / 2, y: 45), NSPoint(x: welcome.frame.width - 64, y: welcome.frame.height - 334)] {
+            await glide(to: button, in: welcome)
+            await rest(0.25)
+            stage.pointer.press()
+            press(button, in: welcome)
+            await rest(1.3)
+        }
+        await rest(3)
+        closeWelcome()
+    }
+
     private func tallSearch() async {
         await clickIcon()
         await rest(0.6)
@@ -430,6 +525,58 @@ struct DemoTour {
         await rest(0.9)
         await click(367, 110)
         await rest(1)
+    }
+
+    /// The whole idea in one go: copy as always, open the list from the menu bar, click a copy, paste it.
+    private func tallFlow(withShortcut: Bool = false) async {
+        stage.showsStatus = true
+        stage.note = .init(title: "Pokhara trip", lines: ["Sample Hotel, Lakeside, Pokhara", "Booking code: EX-7421", "https://example.com/pokhara"], marked: 0)
+        await rest(1)
+        for (index, line) in stage.note!.lines.enumerated() {
+            let y = 137.0 + Double(index) * 46
+            await glide(toStage: NSPoint(x: 62, y: y))
+            await rest(0.12)
+            stage.pointer.press()
+            stage.note?.marked = 0
+            stage.note?.selected = index
+            await drag(toStage: NSPoint(x: 66 + (line as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 23)]).width, y: y))
+            await rest(0.45)
+            Demo.source = SourceApp(id: "com.apple.Notes", name: "Notes")
+            model.copyText(line)
+            await rest(0.8)
+        }
+        stage.note?.selected = nil
+        await rest(1.6)
+        await clickIcon()
+        await rest(1.3)
+        for row in [0, 1, 2] { await hover(row: row); await rest(0.4) }
+        if withShortcut {      // the same copies again, this time in the big window
+            await rest(1)
+            panel.close()
+            await rest(2)
+            panel.toggleFull()
+            await rest(1.8)
+            for row in [0, 1] { await hover(row: row); await rest(0.4) }
+        }
+        await click(row: 2)
+        await rest(2.4)
+        (stage.note, stage.chat) = (nil, .init(name: "Maya", question: "होटल कहाँ हो?"))
+        await glide(toStage: NSPoint(x: 400, y: 460))
+        await rest(1.6)
+        await glide(toStage: NSPoint(x: 150, y: 324))
+        stage.pointer.press()
+        stage.chat?.hasCaret = true
+        await rest(1)
+        // Fetched first: waiting inside the assignment would redraw the chat before the text is in it.
+        let pasted = await model.clipboardText() ?? ""
+        stage.chat?.draft = pasted
+        await rest(1.5)
+        let sent = stage.chat?.draft
+        withAnimation(.spring(duration: 0.4, bounce: 0.25)) {
+            stage.chat?.draft = ""
+            stage.chat?.sent = sent
+        }
+        await rest(2.5)
     }
 
     // MARK: Moves
@@ -451,6 +598,15 @@ struct DemoTour {
     private func glide(toStage point: NSPoint) async {
         guard let frame = stage.frame else { return }
         await stage.pointer.glide(to: NSPoint(x: point.x, y: frame.height - point.y))
+    }
+
+    /// Marks the selected line while the pointer runs along it.
+    private func drag(toStage point: NSPoint) async {
+        guard let frame = stage.frame else { return }
+        let end = NSPoint(x: point.x, y: frame.height - point.y)
+        let time = PointerView.time(for: hypot(end.x - stage.pointer.spot.x, end.y - stage.pointer.spot.y))
+        withAnimation(.timingCurve(0.45, 0, 0.15, 1, duration: time)) { stage.note?.marked = 1 }
+        await stage.pointer.glide(to: end, straight: true)
     }
 
     private func glide(toPanel x: Double, _ y: Double) async {

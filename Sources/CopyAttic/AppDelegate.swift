@@ -65,7 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case "compact": statusItem.openList()
         case "close": panel.close()
         case "welcome": showWelcome()
-        case "stage": DemoStage.shared.open(words.last == "tall" ? .tall : .wide)
+        case "stage": DemoStage.shared.open(.init(rawValue: words.last ?? "") ?? .wide)
         case "unstage": DemoStage.shared.close()
         case "play":
             let tour = DemoTour(model: model, panel: panel, window: panel.window, openList: { [weak self] in self?.statusItem.openList() },

@@ -63,6 +63,10 @@ final class PanelController: NSObject, NSWindowDelegate {
         if let stage = DemoStage.shared.frame { area = stage }
         #endif
         let size = Self.fullSize
+        #if DEMO
+        // A stage as small as this window: leave its menu bar free.
+        if area.height < 700 { area.origin.y -= area.height * 0.06 + 15 }
+        #endif
         open(compact: false, frame: NSRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2 + area.height * 0.06,
                                            width: size.width, height: size.height))
     }

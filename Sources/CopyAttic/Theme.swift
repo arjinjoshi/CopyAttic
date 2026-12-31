@@ -128,13 +128,15 @@ struct LampButtonStyle: ButtonStyle {
 
 /// Every other button on the glass.
 struct GlassButtonStyle: ButtonStyle {
+    var height: CGFloat = 28
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 13))
+            .font(.system(size: height > 24 ? 13 : 11.5))
             .foregroundStyle(.primary)
             .padding(.horizontal, 10)
-            .frame(height: 28)
-            .background(Color.primary.opacity(configuration.isPressed ? 0.24 : 0.13), in: .rect(cornerRadius: 7))
+            .frame(height: height)
+            .background(Color.primary.opacity(configuration.isPressed ? 0.24 : 0.13), in: .rect(cornerRadius: height / 4))
             .contentShape(.rect)
     }
 }

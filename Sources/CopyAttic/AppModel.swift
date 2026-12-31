@@ -98,13 +98,13 @@ final class AppModel {
             // One at a time, so quick copies are saved in the order they were made.
             for await event in events { await self?.handle(event) }
         }
-        startReadingImages()
         if store.recoveredFrom != nil {
             show(Toast(message: "Your saved history was damaged. It was set aside and a new one started."))
         }
     }
 
     func start() {
+        startReadingImages()
         monitor.start()
         refreshAccess()
         reload(selectFirst: true)

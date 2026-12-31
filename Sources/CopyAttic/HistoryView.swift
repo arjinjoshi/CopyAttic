@@ -25,7 +25,8 @@ struct HistoryView: View {
             Footer(model: model)
         }
         .background(Theme.wash)
-        .overlay(alignment: .bottom) { ToastView(model: model) }
+        // Sits over the list, so it never covers the Copy button next to it.
+        .overlay(alignment: .bottomLeading) { ToastView(model: model).frame(maxWidth: model.isCompact ? .infinity : 348) }
         .tint(Theme.accent)
     }
 }
@@ -37,7 +38,8 @@ private struct SearchBar: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .medium)).foregroundStyle(Theme.quiet)
-            TextField(model.isCompact ? "Search" : "Search everything you\u{2019}ve copied", text: $model.query)
+            TextField("", text: $model.query, prompt: Text(model.isCompact ? "Search" : "Search everything you\u{2019}ve copied").foregroundStyle(Theme.faint))
+                .accessibilityLabel("Search")
                 .textFieldStyle(.plain)
                 .font(.system(size: 19))
                 .focused($isFocused)
@@ -77,7 +79,7 @@ private struct MoreMenu: View {
         } label: {
             Image(systemName: "ellipsis.circle").font(.system(size: 16))
         }
-        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
         .foregroundStyle(Theme.quiet)
         .accessibilityLabel("More")
     }
@@ -217,7 +219,7 @@ private struct ItemRow: View {
         HStack(spacing: 11) {
             Leading(item: item)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13)).lineLimit(1).truncationMode(item.kind == .link ? .middle : .tail)
+                Text(title).font(.system(size: 13)).lineLimit(1).truncationMode(.tail)
                 Text(detail).font(.system(size: 11)).foregroundStyle(Theme.quiet).lineLimit(1)
             }
             Spacer(minLength: 4)
@@ -275,7 +277,9 @@ private struct ItemRow: View {
 
     private var title: String {
         if item.kind == .image { return item.imageText?.split(separator: "\n").first.map(String.init) ?? "Image" }
-        return item.title.split(whereSeparator: \.isNewline).first.map(String.init) ?? item.title
+        let line = item.title.split(whereSeparator: \.isNewline).first.map(String.init) ?? item.title
+        // The site and page matter in a narrow row. The full address is in the preview.
+        return item.kind == .link ? line.replacing(/^https?:\/\/(www\.)?/.ignoresCase(), with: "") : line
     }
 
     private var detail: String {
@@ -357,7 +361,7 @@ private struct Footer: View {
                 Text("\(model.picks.ids.count) picked").fontWeight(.semibold)
                 Button("Clear") { model.picks.clear() }.buttonStyle(.link)
                 Spacer()
-                Button("Paste One by One") { model.startOneByOne() }
+                Button("Paste One by One") { model.startOneByOne() }.buttonStyle(GlassButtonStyle(height: 22))
                     .help("Each \u{2318}V pastes the next item, in the order you picked them")
                 Button("Copy Together") { model.usePicksTogether() }.buttonStyle(LampButtonStyle(height: 22))
                     .help("Joins them into one copy, in the order you picked them")
@@ -394,9 +398,9 @@ private struct ToastView: View {
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 16).padding(.vertical, 9)
-                .background(Theme.ink, in: .capsule)
+                .background(Theme.ink, in: .rect(cornerRadius: 17))
                 .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
-                .padding(.bottom, 50)
+                .padding(.horizontal, 14).padding(.bottom, 50)
                 .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 .id(toast.id)
             }
